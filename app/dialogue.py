@@ -196,7 +196,17 @@ def _cab(session: Session, result: Step) -> Step:
         where = session.slots.get("pickup") or "that location"
         session.stage, session.quote, session.offer = "quoting", None, None
         result.action, result.stage = "chat", "quoting"
-        result.question = f"Sorry, there is no driver available in {where} right now. Please try another pickup location."
+        when = str(session.slots.get("time") or "").strip()
+        if when and when.lower() != "now":
+            result.question = (
+                f"I couldn't find an available driver in {where} for {when}. "
+                f"Would you like to check another time or change the pickup location?"
+            )
+        else:
+            result.question = (
+                f"No drivers are currently available in {where}. "
+                f"Would you like to check another time or change the pickup location?"
+            )
         result.hint = "tell the customer no driver is available there right now"
         return result
     chosen = selling.option(options, session.slots.get("vehicle") and
@@ -841,7 +851,10 @@ def step(session: Session, decision: Decision | None, ride: dict | None = None, 
     if d.intent in selling.TASKS:
         session.prefs.update(_prefs_of(d.slots))
     if asked and not learnt and before == (session.slots, session.prefs):
-        session.skipped.append(asked)
+        # Never silently skip critical booking details (passengers, luggage, time, terminal)
+        # on a garbled STT turn — only auto-skip truly optional preferences.
+        if asked not in ("passengers", "luggage", "time", "terminal"):
+            session.skipped.append(asked)
     extras = [{"intent": t.intent, "slots": _slots_of(t.intent, t.slots), "prefs": _prefs_of(t.slots)}
               for t in d.extra_tasks
               if t.intent != d.intent]

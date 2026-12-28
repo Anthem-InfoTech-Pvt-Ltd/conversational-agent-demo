@@ -23,6 +23,23 @@ const RETRY_DELAYS_MS = [800, 2000, 4000]
 const POLL_MS = 2000
 const TRACK_MS = 3000
 const SILENCE_TIMEOUT_MS = 30_000
+const WAIT_FILLER_DELAY_MS = 850
+const WAIT_FILLER_BUDGET_DELAY_MS = 800
+const WAIT_FILLER_LONG_DELAY_MS = 7000
+const WAIT_FILLERS = [
+  'Sure, let me check that for you.',
+  'One moment, I’m checking available rides.',
+  'Let me find the best option for you.',
+]
+const WAIT_FILLERS_BUDGET = [
+  'One moment, I’m checking available cabs for you.',
+  'I’m checking the fare for your journey.',
+  'Hold on, finding available drivers for your route.',
+]
+const WAIT_FILLERS_LONG = [
+  'Still checking — almost done.',
+  'Thanks for waiting, finalizing the options.',
+]
 const SPEAK_KEY = 'speakReplies'
 
 const NOTICES = {
@@ -125,6 +142,11 @@ export class Call {
   private pollTimer?: number
   private silenceTimer?: number
   private silenceCount = 0
+  private waitFillerTimer?: number
+  private waitFillerLongTimer?: number
+  private waitFillerActive = false
+  private waitFillerIdx = 0
+  private liveActivityMessage: string | null = null
   private lastAgentTs = 0
   private handoff: Handoff | null = null
   private resuming = false
@@ -136,6 +158,11 @@ export class Call {
   private customerTalking = false // in a recording
 
   constructor() {
+    this.monitor.setActivityListener((upd) => {
+      if (!this.busy || !upd.message) return
+      this.liveActivityMessage = upd.message
+      this.update()
+    })
     this.snapshot = this.build()
   }
 
@@ -514,11 +541,25 @@ export class Call {
       const turn = this.queue[0]
       this.busy = true
       this.activity = 'thinking'
+      const lastAssistant = [...this.segments].reverse().find((s) => s.role === 'assistant')?.text ?? ''
+      if (/budget|बजट/i.test(lastAssistant)) {
+        this.liveActivityMessage = 'Checking available cabs...'
+      } else if (/pick\s*up|where\s+would\s+you\s+like\s+to\s+go|destination|location/i.test(lastAssistant)) {
+        this.liveActivityMessage = 'Checking your location...'
+      } else if (/now,\s*or\s+later|what\s+time/i.test(lastAssistant)) {
+        this.liveActivityMessage = 'Checking your preferred time...'
+      } else if (/shall\s+i\s+book|confirm\s+your\s+booking/i.test(lastAssistant)) {
+        this.liveActivityMessage = 'Confirming your booking...'
+      } else {
+        this.liveActivityMessage = 'Understanding your request...'
+      }
       this.update()
+      this.armWaitFiller(signal)
       let response: TurnResponse
       try {
         response = await this.post(turn, signal)
       } catch (e) {
+        this.clearWaitFiller()
         if (signal.aborted) return
         this.busy = false
         if (e instanceof NetworkError) {
@@ -532,10 +573,54 @@ export class Call {
         this.addNote('Sorry, something went wrong on our side. Please try that again.')
         continue
       }
+      this.clearWaitFiller()
       if (signal.aborted) return
       this.queue.shift()
       this.busy = false
       await this.show(turn, response, signal)
+    }
+  }
+
+  /** Speak a brief holding line if a DB/route lookup takes noticeable time. */
+  private armWaitFiller(signal: AbortSignal) {
+    this.clearWaitFiller()
+    const wantVoice = (this.phase === 'live' && this.mode === 'voice') || this.speakTyped
+    if (this.replaying || this.voiceOff || !wantVoice || !hasBrowserTTS()) return
+    const lastAssistant = [...this.segments].reverse().find((s) => s.role === 'assistant')?.text ?? ''
+    const isBudgetSearch = /budget|बजट/i.test(lastAssistant)
+    const delay = isBudgetSearch ? WAIT_FILLER_BUDGET_DELAY_MS : WAIT_FILLER_DELAY_MS
+    const pool = isBudgetSearch ? WAIT_FILLERS_BUDGET : WAIT_FILLERS
+    this.waitFillerTimer = window.setTimeout(() => {
+      this.waitFillerTimer = undefined
+      if (signal.aborted || !this.busy || this.speakingId !== null) return
+      const phrase = pool[this.waitFillerIdx % pool.length]
+      this.waitFillerIdx += 1
+      this.waitFillerActive = true
+      void speakLocal(phrase, 'en-IN')
+    }, delay)
+    this.waitFillerLongTimer = window.setTimeout(() => {
+      this.waitFillerLongTimer = undefined
+      if (signal.aborted || !this.busy || this.speakingId !== null) return
+      const phrase = WAIT_FILLERS_LONG[this.waitFillerIdx % WAIT_FILLERS_LONG.length]
+      this.waitFillerIdx += 1
+      this.waitFillerActive = true
+      void speakLocal(phrase, 'en-IN')
+    }, WAIT_FILLER_LONG_DELAY_MS)
+  }
+
+  private clearWaitFiller() {
+    if (this.waitFillerTimer !== undefined) {
+      window.clearTimeout(this.waitFillerTimer)
+      this.waitFillerTimer = undefined
+    }
+    if (this.waitFillerLongTimer !== undefined) {
+      window.clearTimeout(this.waitFillerLongTimer)
+      this.waitFillerLongTimer = undefined
+    }
+    this.liveActivityMessage = null
+    if (this.waitFillerActive) {
+      this.waitFillerActive = false
+      stopLocalSpeech()
     }
   }
 
@@ -640,12 +725,14 @@ export class Call {
         this.update()
       })
       if (!signal.aborted && this.speakingId === id) this.speakingId = null
+      this.browserStt?.nudge(3500)
     }
     this.armSilence()
   }
 
   /** Stop talking, and mark in the captions where the reply was cut. */
   private cutReply() {
+    this.clearWaitFiller()
     const localStopped = stopLocalSpeech()
     const heard = this.speaker.stop()
     const id = this.speakingId
@@ -772,6 +859,7 @@ export class Call {
     this.mic = null
     this.queue = []
     this.working = null
+    this.clearWaitFiller()
     this.busy = false
     this.customerTalking = false
     this.loadingReplay = false
@@ -823,6 +911,8 @@ export class Call {
     // Typing without a call still thinks and speaks.
     if (this.replaying) statusLabel = this.replaying.done ? 'Recording finished' : 'Recording'
     if (this.phase === 'idle' && this.activity !== 'listening' && this.activity !== 'interrupted') state = this.activity
+    if (this.phase === 'ended' && !this.replaying) statusLabel = 'Ready when you are'
+    if (this.busy && this.liveActivityMessage && !this.replaying) statusLabel = this.liveActivityMessage
     if (this.phase === 'live' && !this.replaying && (state === 'listening' || state === 'interrupted')) {
       if (this.mode === 'text') {
         state = 'listening'

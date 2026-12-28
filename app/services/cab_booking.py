@@ -5,7 +5,7 @@ import httpx
 
 from datetime import timedelta
 
-from app import db, schedule_service
+from app import activity, booking_guard, db, schedule_service
 from app.services.base import MockService, find, fixture, text_of
 
 _ROAD_FACTOR = 1.3  # roads are longer than straight lines
@@ -20,21 +20,25 @@ def _geocode_sync(place: str) -> tuple[float, float] | None:
         return None
     if key in _GEO_CACHE:
         return _GEO_CACHE[key]
-    try:
-        r = httpx.get(
-            "https://nominatim.openstreetmap.org/search",
-            params={"format": "jsonv2", "limit": 1, "q": place.strip()},
-            headers=_UA,
-            timeout=4.0,
-        )
-        if r.status_code == 200:
-            data = r.json()
-            if data:
-                pt = (float(data[0]["lat"]), float(data[0]["lon"]))
-                _GEO_CACHE[key] = pt
-                return pt
-    except Exception:
-        pass
+    for params in (
+        {"format": "jsonv2", "limit": 1, "countrycodes": "in", "q": place.strip()},
+        {"format": "jsonv2", "limit": 1, "q": place.strip()},
+    ):
+        try:
+            r = httpx.get(
+                "https://nominatim.openstreetmap.org/search",
+                params=params,
+                headers=_UA,
+                timeout=4.0,
+            )
+            if r.status_code == 200:
+                data = r.json()
+                if data:
+                    pt = (float(data[0]["lat"]), float(data[0]["lon"]))
+                    _GEO_CACHE[key] = pt
+                    return pt
+        except Exception:
+            pass
     _GEO_CACHE[key] = None
     return None
 
@@ -55,6 +59,7 @@ def _live_road_distance_km(pickup: str, drop: str) -> float | None:
     p2 = _geocode_sync(drop)
     if not p1 or not p2:
         return None
+    activity.emit("CALCULATING_ROUTE")
     try:
         r = httpx.get(
             f"https://router.project-osrm.org/route/v1/driving/{p1[1]},{p1[0]};{p2[1]},{p2[0]}",
@@ -65,11 +70,13 @@ def _live_road_distance_km(pickup: str, drop: str) -> float | None:
         if r.status_code == 200:
             routes = r.json().get("routes") or []
             if routes:
+                activity.emit("CALCULATING_DISTANCE")
                 km = round(max(1.0, float(routes[0]["distance"]) / 1000.0), 1)
                 _DIST_CACHE[key] = km
                 return km
     except Exception:
         pass
+    activity.emit("CALCULATING_DISTANCE")
     km = round(max(1.0, _haversine_km(p1, p2) * 1.25), 1)
     _DIST_CACHE[key] = km
     return km
@@ -95,10 +102,31 @@ class CabBooking(MockService):
         return None
 
     def quote(self, slots: dict) -> dict:
-        """The price of this ride using live DB category/pricing when MySQL is enabled."""
+        """The price of this ride using live DB category/pricing when MySQL is enabled.
+
+        Validates location candidates before geocoding/routing/availability calls and
+        validates fare sanity using Decimal fixed-point breakdown metadata.
+        """
         pickup = text_of(slots.get("pickup")) or "Current location"
         drop = text_of(slots.get("drop")) or "Not given"
+        if pickup != "Current location":
+            ok_p, reason_p = booking_guard.is_valid_location_candidate(pickup)
+            if not ok_p:
+                return {"pickup": pickup, "drop": drop, "time": text_of(slots.get("time")) or "now",
+                        "vehicle": text_of(slots.get("vehicle")) or "unavailable", "model": "Unavailable",
+                        "distance_km": 0.0, "fare_inr": 0, "invalid_location": True,
+                        "invalid_location_reason": f"pickup:{reason_p}"}
+        if drop != "Not given":
+            ok_d, reason_d = booking_guard.is_valid_location_candidate(drop)
+            if not ok_d:
+                return {"pickup": pickup, "drop": drop, "time": text_of(slots.get("time")) or "now",
+                        "vehicle": text_of(slots.get("vehicle")) or "unavailable", "model": "Unavailable",
+                        "distance_km": 0.0, "fare_inr": 0, "invalid_location": True,
+                        "invalid_location_reason": f"drop:{reason_d}"}
         sched_dt = self._scheduled_dt(slots)
+        if sched_dt is not None:
+            activity.emit("CHECKING_SCHEDULE")
+        activity.emit("CHECKING_AVAILABILITY")
         all_types = self.types(pickup=pickup, scheduled_dt=sched_dt)
         if not all_types:
             return {"pickup": pickup, "drop": drop, "time": text_of(slots.get("time")) or "now",
@@ -108,8 +136,14 @@ class CabBooking(MockService):
         kind = self._vehicle(wanted, all_types)
         rate = all_types[kind]
         km = self._distance_km(pickup, drop)
-        fare = round(rate["base_inr"] + km * rate["per_km_inr"])
+        base_fare = float(rate["base_inr"])
+        per_km_rate = float(rate["per_km_inr"])
+        tax_amount = 0.0
+        additional_charges = 0.0
+        min_fare = 0.0
+        fare = round(base_fare + km * per_km_rate)
         if db.is_enabled() and rate.get("category_id"):
+            activity.emit("CALCULATING_FARE")
             try:
                 from app import admin_repo
                 calc = admin_repo.preview_fare(
@@ -119,11 +153,42 @@ class CabBooking(MockService):
                     is_airport="airport" in pickup.lower() or "airport" in drop.lower(),
                 )
                 fare = round(calc["total_fare_inr"])
+                bd = calc.get("breakdown") or {}
+                base_fare = float(bd.get("base_fare", base_fare))
+                tax_amount = float(bd.get("tax_amount", 0.0))
+                additional_charges = float(
+                    bd.get("waiting_charge", 0.0)
+                    + bd.get("night_charge", 0.0)
+                    + bd.get("airport_surcharge", 0.0)
+                    + bd.get("booking_fee", 0.0)
+                    + bd.get("platform_fee", 0.0)
+                    + bd.get("toll_charges", 0.0)
+                    - bd.get("discount", 0.0)
+                )
             except Exception:
                 pass
+        breakdown = booking_guard.build_fare_breakdown(
+            distance_km=km,
+            base_fare=base_fare,
+            rate_per_km=per_km_rate,
+            additional_charges=additional_charges,
+            tax_amount=tax_amount,
+            final_fare=fare,
+        )
+        sane, sanity_reason = booking_guard.validate_fare_sanity(
+            distance_km=km,
+            fare_inr=fare,
+            rate_per_km=per_km_rate,
+            min_fare=min_fare,
+        )
+        if not sane:
+            return {"pickup": pickup, "drop": drop, "time": text_of(slots.get("time")) or "now",
+                    "vehicle": kind, "model": rate["model"], "distance_km": km,
+                    "fare_inr": 0, "fare_invalid": True, "fare_error": sanity_reason,
+                    "fare_breakdown": breakdown}
         return {"pickup": pickup, "drop": drop, "time": text_of(slots.get("time")) or "now",
                 "vehicle": kind, "model": rate["model"], "distance_km": km,
-                "fare_inr": fare}
+                "fare_inr": fare, "fare_breakdown": breakdown}
 
     def choice(self, wanted: str) -> dict:
         """A vehicle the customer named, as a slot. Nothing if it isn't one of ours."""
@@ -170,6 +235,7 @@ class CabBooking(MockService):
 
         if db.is_enabled():
             from app import admin_repo
+            activity.emit("SEARCHING_DRIVERS")
             if is_scheduled:
                 matched = admin_repo.match_scheduled_driver_and_vehicle(
                     q["vehicle"], q["pickup"], sched_dt, duration_min=est_duration_min

@@ -16,9 +16,21 @@ type Tap = (action: ViewAction, label: string) => void
 
 const MAX_QTY = 20 // app/actions.py
 
-const START: { label: string; Icon: typeof CarIcon; action: ViewAction }[] = [
-  { label: 'Book a cab', Icon: CarIcon, action: { type: 'choose', value: 'cab_booking' } },
-  { label: 'Order food', Icon: UtensilsIcon, action: { type: 'choose', value: 'food_ordering' } },
+const START: { label: string; desc: string; tone: string; Icon: typeof CarIcon; action: ViewAction }[] = [
+  {
+    label: 'Book a cab',
+    desc: 'Live fare, map & driver',
+    tone: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 group-hover:bg-blue-500/15',
+    Icon: CarIcon,
+    action: { type: 'choose', value: 'cab_booking' },
+  },
+  {
+    label: 'Order food',
+    desc: 'Menus, spice & allergies',
+    tone: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 group-hover:bg-emerald-500/15',
+    Icon: UtensilsIcon,
+    action: { type: 'choose', value: 'food_ordering' },
+  },
 ]
 
 const isOpen = (view: View | null) => Boolean(view?.task && view.stage && view.stage !== 'booked')
@@ -105,24 +117,60 @@ export function CustomerPanel({
         <Receipt key={b.id} booking={b} monitor={monitor} disabled={!canTap} onTap={tap} />
       ))}
       {open || paused || replay ? null : (
-        <div className="flex flex-wrap justify-center gap-2">
-          {START.map(({ label, Icon, action }) => (
-            <Button key={label} variant="outline" size="lg" disabled={!canTap || loadingReplay} onClick={() => tap(action, label)}>
-              <Icon aria-hidden="true" />
-              {label}
-            </Button>
-          ))}
+        <div className="flex flex-col items-center gap-3">
           {fresh ? (
-            <>
-              <Button variant="outline" size="lg" disabled={loadingReplay} onClick={onPlayDemo}>
-                <PlayIcon aria-hidden="true" />
-                {loadingReplay ? 'Opening the demo…' : 'Play demo'}
-              </Button>
-              <p className="text-muted-foreground w-full text-center text-xs">
-                The demo is a recording with sound. It needs no microphone and books nothing.
-              </p>
-            </>
+            <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] font-medium text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5 rounded-full border bg-muted/60 px-2.5 py-0.5">
+                <span className="size-1.5 rounded-full bg-teal-500" />
+                English · Hindi · Hinglish
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full border bg-muted/60 px-2.5 py-0.5">
+                <span className="size-1.5 rounded-full bg-blue-500" />
+                Live Route &amp; Fares
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full border bg-muted/60 px-2.5 py-0.5">
+                <span className="size-1.5 rounded-full bg-emerald-500" />
+                Smart Support Handoff
+              </span>
+            </div>
           ) : null}
+          <div className={cn('grid w-full gap-2.5', fresh ? 'grid-cols-1 sm:grid-cols-3' : 'max-w-lg grid-cols-1 sm:grid-cols-2')}>
+            {START.map(({ label, desc, tone, Icon, action }) => (
+              <button
+                key={label}
+                type="button"
+                disabled={!canTap || loadingReplay}
+                onClick={() => tap(action, label)}
+                className="group bg-card hover:border-(--brand)/40 flex items-center gap-3 rounded-xl border p-3 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all hover:-translate-y-0.5 hover:shadow-md disabled:opacity-50"
+              >
+                <span className={cn('flex size-9 shrink-0 items-center justify-center rounded-lg transition-colors', tone)}>
+                  <Icon className="size-4.5" aria-hidden="true" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-[13.5px] font-semibold leading-tight">{label}</span>
+                  <span className="text-muted-foreground mt-0.5 block truncate text-[11.5px]">{desc}</span>
+                </span>
+              </button>
+            ))}
+            {fresh ? (
+              <button
+                type="button"
+                disabled={loadingReplay}
+                onClick={onPlayDemo}
+                className="group flex items-center gap-3 rounded-xl border border-teal-500/30 bg-gradient-to-br from-teal-500/10 via-emerald-500/5 to-transparent p-3 text-left shadow-[0_1px_2px_rgba(15,118,110,0.08)] transition-all hover:-translate-y-0.5 hover:border-teal-500/50 hover:shadow-md disabled:opacity-50"
+              >
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-(--brand) text-white shadow-sm">
+                  <PlayIcon className="size-4 fill-current" aria-hidden="true" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-[13.5px] font-semibold leading-tight text-(--brand)">
+                    {loadingReplay ? 'Opening demo…' : 'Play demo'}
+                  </span>
+                  <span className="text-muted-foreground mt-0.5 block truncate text-[11.5px]">Guided audio walkthrough</span>
+                </span>
+              </button>
+            ) : null}
+          </div>
         </div>
       )}
     </div>

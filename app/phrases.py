@@ -204,6 +204,7 @@ _CATALOGUE = [
     ("About {n} minutes left.", "करीब {n} मिनट बाकी हैं।", "Kareeb {n} minute baaki hain."),
     ("Could you tell me a bit more?", "क्या आप थोड़ा और बताएँगे?", "Thoda aur batayenge?"),
     ("How can I help?", "मैं कैसे मदद करूँ?", "Main kaise madad karoon?"),
+    ("Got it — {x}.", "ठीक है — {x}।", "Theek hai — {x}."),
     ("I can order food, book a cab or sort out a complaint.", "मैं खाना ऑर्डर कर सकती हूँ, कैब बुक कर सकती हूँ या शिकायत सुलझा सकती हूँ।",
      "Main khana order kar sakti hoon, cab book kar sakti hoon ya complaint solve kar sakti hoon."),
     *[(f"{label}: {{x}}.", hindi + ": {x}।", hinglish + ": {x}.") for label, (hindi, hinglish) in _WORDS.items() if label[0].isupper() and label != "UPI"],

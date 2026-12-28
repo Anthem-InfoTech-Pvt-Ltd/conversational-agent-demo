@@ -194,7 +194,16 @@ def split_suggestion(options: list[dict], prefs: dict) -> dict | None:
 def quoting_text(slots: dict, prefs: dict, options: list[dict]) -> str:
     if not options:
         where = slots.get("pickup") or "that location"
-        return f"Sorry, there is no driver available in {where} right now. Please try another pickup location."
+        when = str(slots.get("time") or "").strip()
+        if when and when.lower() != "now":
+            return (
+                f"I couldn't find an available driver in {where} for {when}. "
+                f"Would you like to check another time or change the pickup location?"
+            )
+        return (
+            f"No drivers are currently available in {where}. "
+            f"Would you like to check another time or change the pickup location?"
+        )
     best = recommended(options)
     if not best:
         split = split_suggestion(options, prefs)

@@ -94,6 +94,22 @@ async def replay_file(name: str) -> FileResponse:
     return FileResponse(path)
 
 
+@app.get("/api/speech/health")
+async def speech_health() -> dict:
+    from app.speech.whisper_provider import whisper_provider
+    return whisper_provider.health()
+
+
+@app.post("/api/speech/transcribe")
+async def speech_transcribe(
+    audio: UploadFile = File(...),
+    language_hint: str = Form("auto"),
+) -> dict:
+    from app.speech.whisper_provider import whisper_provider
+    raw = await audio.read()
+    return whisper_provider.transcribe_bytes(raw, language_hint=language_hint).to_dict()
+
+
 @app.get("/api/config")
 async def get_config() -> dict:
     return {"offline": config.OFFLINE, "groq": bool(config.GROQ_API_KEY),

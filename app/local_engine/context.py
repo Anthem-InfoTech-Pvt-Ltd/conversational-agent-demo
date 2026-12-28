@@ -1,6 +1,13 @@
 """ContextResolver: converts detected intent + entities + state into a Decision."""
 
 from app import selling
+from app.booking_guard import (
+    has_correction_intent,
+    is_false_vehicle_acceptance,
+    is_payment_only_utterance,
+    is_valid_location_candidate,
+    vehicle_acceptance_clarification,
+)
 from app.decider import Decision, Slots
 from app.local_engine.entities import ExtractedEntities
 from app.local_engine.intent import IntentResult
@@ -14,6 +21,7 @@ def _build_slots(
     entities: ExtractedEntities,
     *,
     preserve_existing: bool = True,
+    source_text: str = "",
 ) -> Slots:
     merged: dict = {}
     if preserve_existing and state.domain == target_intent:
@@ -21,22 +29,60 @@ def _build_slots(
         for k, v in state.prefs.items():
             if v is not None:
                 merged[k] = v
+    correction = has_correction_intent(source_text)
+    payment_only = is_payment_only_utterance(source_text)
     extracted = entities.to_slots_dict()
+    # V3.2 Global Route Replacement: a validated complete route ("Bangalore to Pune",
+    # "Can you book a ride from Bangalore to Pune?") MUST replace a previous route
+    # (especially after an availability failure) instead of staying locked to Chandigarh!
+    is_full_route_replacement = False
+    if target_intent == "cab_booking" and not payment_only and extracted.get("pickup") and extracted.get("drop"):
+        ok_p, _ = is_valid_location_candidate(str(extracted["pickup"]), ask_key="pickup", full_text=source_text, correction=True)
+        ok_d, _ = is_valid_location_candidate(str(extracted["drop"]), ask_key="drop", full_text=source_text, correction=True)
+        is_full_route_replacement = ok_p and ok_d
+
+    route_changed = False
     for k, v in extracted.items():
         # Never overwrite an already-confirmed specific pickup time with bare "later".
         if k == "time" and str(v).strip().lower() == "later" and merged.get("time") and str(merged["time"]).strip().lower() != "later":
             continue
-        # Merge airport terminal cleanly into existing pickup instead of replacing it.
-        if k == "pickup" and state.ask_key == "terminal" and merged.get("pickup"):
-            term_val = str(v).strip()
-            if term_val.lower() not in str(merged["pickup"]).lower():
-                merged["pickup"] = f"{term_val}, {merged['pickup']}"
-            continue
+        # Protected entity guard for cab pickup & drop: Extract -> Validate -> Resolve Conflict -> Commit.
+        if target_intent == "cab_booking" and k in ("pickup", "drop"):
+            # Payment-only utterances must NEVER touch pickup/drop.
+            if payment_only:
+                continue
+            ok, _ = is_valid_location_candidate(
+                str(v),
+                ask_key=k if is_full_route_replacement else state.ask_key,
+                full_text=source_text,
+                correction=correction or is_full_route_replacement,
+            )
+            if not ok:
+                continue
+            # Merge airport terminal cleanly into existing pickup instead of replacing it.
+            if k == "pickup" and state.ask_key == "terminal" and merged.get("pickup"):
+                term_val = str(v).strip()
+                if term_val.lower() not in str(merged["pickup"]).lower():
+                    merged["pickup"] = f"{term_val}, {merged['pickup']}"
+                continue
+            # Allow replacement when: empty, answering location prompt, explicit correction,
+            # OR user supplied a complete validated new route ("Bangalore to Pune").
+            if merged.get(k) and not correction and not is_full_route_replacement and state.ask_key not in (k, "terminal"):
+                continue
+            if merged.get(k) and str(merged[k]).strip().lower() != str(v).strip().lower():
+                route_changed = True
         # Preserve allergies by merging instead of wiping previous ones.
         if k == "allergies" and merged.get("allergies"):
             merged[k] = selling.merge_allergies(merged["allergies"], selling.parse_allergies(v) or [])
         else:
             merged[k] = v
+
+    # Dependency-based invalidation: when route changes, invalidate stale vehicle & quote.
+    if route_changed and target_intent == "cab_booking":
+        merged.pop("vehicle", None)
+        if state.session.quote:
+            state.session.quote = None
+        state.session.revision += 1
     # Only keep valid Slots fields.
     allowed = set(Slots.model_fields.keys())
     clean: dict = {}
@@ -103,6 +149,26 @@ class ContextResolver:
                 reason=f"Local intent: {intent}",
             )
 
+        # 2b. False vehicle acceptance guard: during quoting/offering, restating the route
+        # ("I just order a cab from Chandigarh to Delhi") must NOT advance to payment/booking!
+        if domain == "cab_booking" and is_false_vehicle_acceptance(
+            text, stage=stage, has_named_vehicle=bool(entities.vehicle)
+        ):
+            slots = _build_slots(state, domain, entities, source_text=text)
+            return Decision(
+                intent="cab_booking",
+                confidence=0.92,
+                slots=slots,
+                missing_slots=[],
+                action="ask_followup",
+                followup_question_hint=vehicle_acceptance_clarification(
+                    slots.pickup or state.slots.get("pickup"),
+                    slots.drop or state.slots.get("drop"),
+                ),
+                user_move="none",
+                reason="Local guard: route restatement is not explicit vehicle acceptance",
+            )
+
         # 3. Context-aware accept / reject.
         if intent == "accept" and domain in selling.TASKS:
             # Never assume "now" when the user says bare "yes" to "Now or later?".
@@ -120,7 +186,7 @@ class ContextResolver:
                 fitting = [o for o in opts if o["fits"]]
                 if len(fitting) == 1:
                     chosen = fitting[0]
-                    slots = _build_slots(state, domain, entities)
+                    slots = _build_slots(state, domain, entities, source_text=text)
                     slots.vehicle = chosen["id"]
                     return Decision(
                         intent=domain, confidence=0.94, slots=slots,
@@ -154,7 +220,7 @@ class ContextResolver:
                         user_move="none", choice=chosen["id"],
                         reason=f"Local context: starting split-cab booking with {chosen['id']}",
                     )
-            slots = _build_slots(state, domain, entities)
+            slots = _build_slots(state, domain, entities, source_text=text)
             return Decision(
                 intent=domain, confidence=max(conf, 0.90), slots=slots,
                 missing_slots=[], action="fire_endpoint", followup_question_hint=None,
@@ -162,9 +228,9 @@ class ContextResolver:
                 reason=f"Local context: accept during {stage or 'task'}",
             )
         if intent == "reject" and domain in selling.TASKS:
-            slots = _build_slots(state, domain, entities)
+            slots = _build_slots(state, domain, entities, source_text=text)
             move = "decline"
-            if stage == "confirming":
+            if stage in ("confirming", "quoting"):
                 move = "cancel"
             elif stage == "collecting" and ask_key in ("budget_inr", "diet", "spice", "payment", "passengers", "luggage", "time"):
                 if ask_key not in state.session.skipped:
@@ -217,7 +283,7 @@ class ContextResolver:
         # 6. Upgrade / downgrade requests during cab booking.
         if intent in ("upgrade_request", "downgrade_request"):
             target = "cab_booking"
-            slots = _build_slots(state, target, entities)
+            slots = _build_slots(state, target, entities, source_text=text)
             if entities.vehicle:
                 slots.vehicle = entities.vehicle
                 return Decision(
@@ -258,7 +324,7 @@ class ContextResolver:
 
         # 9. Change selection / corrections mid-flow.
         if intent == "change_selection" and domain in selling.TASKS:
-            slots = _build_slots(state, domain, entities)
+            slots = _build_slots(state, domain, entities, source_text=text)
             return Decision(
                 intent=domain, confidence=max(conf, 0.85), slots=slots,
                 missing_slots=[], action="fire_endpoint", followup_question_hint=None,
@@ -270,7 +336,7 @@ class ContextResolver:
         # 10. Direct cab_booking or food_ordering (including multi-entity turns & domain switches).
         if intent in ("cab_booking", "food_ordering"):
             preserve = domain == intent and stage != "booked"
-            slots = _build_slots(state, intent, entities, preserve_existing=preserve)
+            slots = _build_slots(state, intent, entities, preserve_existing=preserve, source_text=text)
             # If user says a cab/food entity mid-booking in the same domain, keep moving forward.
             missing = list(SERVICES[intent].missing(slots.model_dump(exclude_none=True)))
             action = "fire_endpoint" if not missing else "ask_followup"
@@ -284,7 +350,7 @@ class ContextResolver:
 
         # 11. Short entity-only reply while inside an active booking/order flow.
         if domain in selling.TASKS and stage != "booked" and has_entities:
-            slots = _build_slots(state, domain, entities, preserve_existing=True)
+            slots = _build_slots(state, domain, entities, preserve_existing=True, source_text=text)
             missing = list(SERVICES[domain].missing(slots.model_dump(exclude_none=True)))
             return Decision(
                 intent=domain, confidence=0.84, slots=slots,

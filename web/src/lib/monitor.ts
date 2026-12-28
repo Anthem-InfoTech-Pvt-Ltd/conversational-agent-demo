@@ -97,14 +97,27 @@ const EMPTY: MonitorSnapshot = {
   budgetStopped: false,
 }
 
+export interface ActivityUpdate {
+  activity: string
+  message: string
+  robot_state: string
+  turn_id?: string | null
+  timestamp?: string
+}
+
 export class Monitor {
   private readonly listeners = new Set<() => void>()
   private snapshot = EMPTY
   private seen = new Set<string>()
   private readonly sessionId: () => string
+  private onActivity?: (update: ActivityUpdate) => void
 
   constructor(sessionId: () => string) {
     this.sessionId = sessionId
+  }
+
+  setActivityListener(fn: ((update: ActivityUpdate) => void) | undefined) {
+    this.onActivity = fn
   }
 
   subscribe = (listener: () => void) => {
@@ -163,6 +176,18 @@ export class Monitor {
   /** The stream carries every session. Fires and spending are shown whoever caused them. */
   private streamed(event: ServerEvent) {
     const mine = event.session_id === this.sessionId()
+    if (event.type === 'activity_update') {
+      if (mine && typeof event.message === 'string') {
+        this.onActivity?.({
+          activity: String(event.activity ?? ''),
+          message: event.message,
+          robot_state: String(event.robot_state ?? 'thinking'),
+          turn_id: (event.turn_id as string | null | undefined) ?? null,
+          timestamp: (event.timestamp as string | undefined) ?? undefined,
+        })
+      }
+      return
+    }
     if (mine || !event.type || event.type === 'budget_stop') this.add(event)
     else if (event.type === 'credits') {
       this.set({ credits: { ...this.snapshot.credits, total: event.total_inr as number } })

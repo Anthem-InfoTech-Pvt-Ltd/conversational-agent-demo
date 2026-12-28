@@ -53,7 +53,9 @@ _REGEX_RULES: tuple[tuple[str, re.Pattern[str], float], ...] = (
         r"\b(is\s+it\s+(spicy|hot|veg|vegan)|how\s+spicy|does\s+it\s+(have|contain)|"
         r"how\s+much\s+(is|for|does)|what\s+is\s+the\s+fare|price\s+of|kitna\s+(hai|teekha)|kitne\s+ka)\b", re.I), 0.88),
     ("cab_booking", re.compile(
-        r"\b(cab|taxi|ride|uber|ola|auto|rickshaw|pick\s*(?:me\s+)?up|drop\s+me|mini|sedan|suv|wagonr|innova|aura|bajaj)\b", re.I), 0.86),
+        r"\b(cab|taxi|ride|uber|ola|auto|rickshaw|pick\s*(?:me\s+)?up|drop\s+me|mini|sedan|suv|wagonr|innova|aura|bajaj|"
+        r"(?:book|get|need|want|find)\s+(?:a\s+)?(?:care|cap|car)\b|"
+        r"^(?:care|cap)\s+for\s+me$)\b", re.I), 0.86),
     ("food_ordering", re.compile(
         r"\b(order\s+food|hungry|food|khana|bhookh?|biryani|dosa|idli|pav\s+bhaji|pani\s+puri|"
         r"chole\s+bhature|samosa|paneer|naan|lassi|chaas|nimbu\s+pani|jalebi|pizza|coffee|"
@@ -83,8 +85,17 @@ _REGEX_RULES: tuple[tuple[str, re.Pattern[str], float], ...] = (
         r"haan(\s+ji|\s+kar\s*do)?|han|haa|ha|ji(\s+haan)?|theek\s+hai|thik\s+hai|kar\s+do|kardo|"
         r"हाँ|हां|जी|ठीक\s+है|कर\s+दो)\W*$", re.I), 0.93),
     ("reject", re.compile(
-        r"^\W*(no|nope|nah|no\s+thanks?|no\s+thank\s+you|not\s+now|skip(\s+it)?|"
-        r"i'?ll\s+pass|pass|leave\s+it|nahi(\s+chahiye)?|nahin|nhi|na|नहीं|नही)\W*$", re.I), 0.93),
+        r"^\W*(no|nope|nah|no\s+thanks?|no\s+thank\s+you|not\s+now|"
+        r"skip(\s+(?:it|this|that|one|please|karo|kar\s+do|this\s+question|the\s+question|that\s+question))?|"
+        r"no\s+(?:budget|preference|limit|idea|worries|issue|problem)(?:\s+(?:in\s+mind|as\s+such|right\s+now|for\s+now))?|"
+        r"don'?t\s+(?:have\s+(?:a\s+|any\s+)?(?:budget|preference|limit|idea)|mind|care)|"
+        r"doesn'?t\s+matter|does\s+not\s+matter|not\s+(?:sure|needed|really)|"
+        r"none|nothing|any|anything(?:\s+(?:is\s+fine|works|will\s+do))?|whatever|"
+        r"i'?ll\s+pass|pass|leave\s+it|next|aage\s+badho|chhodo|chodo|"
+        r"koi\s+(?:budget|limit|preference|idea)\s+nahi(?:\s+hai)?|budget\s+nahi(?:\s+hai)?|"
+        r"kuch\s+bhi(?:\s+chalega)?|koi\s+bhi(?:\s+chalega)?|kuch\s+nahi|kuch\s+khaas\s+nahi|"
+        r"nahi(\s+chahiye)?|nahin|nhi|na|नहीं|नही|"
+        r"कुछ\s+भी|कोई\s+बजट\s+नहीं|आगे\s+बढ़ो|छोड़ो|स्किप(\s+करो|\s+कर\s+दो)?)\W*$", re.I), 0.93),
 )
 
 _YES_PREFIX = re.compile(r"^\W*(yes|yeah|yep|sure|ok|okay|haan|han|ji)\b", re.I)
@@ -140,6 +151,27 @@ class IntentDetector:
             if m and weight > scores.get(intent, 0.0):
                 scores[intent] = weight
                 matched_by[intent] = m.group(0)
+
+        # 3a. Context-aware skip & STT homophones on optional questions ONLY
+        # (never affects "keep it" during offering/allergy, nor numeric budgets / vehicle picks).
+        if ask_key in ("budget_inr", "diet", "spice", "payment"):
+            if re.match(r"^\W*(?:keep|skep|skit|scip)\W*$", norm, re.I):
+                return IntentResult("reject", 0.90, "context:skip_homophone")
+            if (
+                len(norm) <= 48
+                and not re.search(r"\d|\b(?:hundred|thousand|sau|hazaar|hazar|under|below|max|upto|up\s+to)\b", norm, re.I)
+                and not re.search(r"\b(?:auto|mini|hatchback|sedan|suv|innova|aura|wagonr|bajaj|maruti|hyundai|toyota|tata)\b", norm, re.I)
+                and re.search(
+                    r"\b(?:skip|skep|skit|scip|keep|pass|next|chhodo|chodo|aage\s+badho|"
+                    r"no\s+(?:budget|limit|preference|idea)|budget\s+nahi|koi\s+(?:budget|limit|preference)\s+nahi|"
+                    r"don'?t\s+(?:have|mind|care)|doesn'?t\s+matter|does\s+not\s+matter|"
+                    r"nothing\s+in\s+mind|not\s+in\s+mind|no\s+worries|anything|whatever|kuch\s+bhi|koi\s+bhi)\b|"
+                    r"स्किप|छोड़ो|कोई\s+बजट\s+नहीं|कुछ\s+भी",
+                    norm,
+                    re.I,
+                )
+            ):
+                return IntentResult("reject", 0.92, "context:optional_skip")
 
         # 3. Handle combined "yes, add that" / "yes, switch to auto" / "no thanks, skip".
         if stage in ("offering", "confirming") and current_intent in ("cab_booking", "food_ordering"):

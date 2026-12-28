@@ -34,13 +34,14 @@ _BUDGET_RE = re.compile(
     re.I,
 )
 _PASSENGERS_RE = re.compile(
-    rf"\b(\d+|{_NUM_WORD_PATTERN})\s*(?:people|persons?|pax|passengers?|riders?|adults?|log|bande|members?|travellers?|travelers?)\b",
+    rf"\b(\d+|{_NUM_WORD_PATTERN}|to|too)\s*(?:people|persons?|pax|passengers?|riders?|adults?|log|band[ae]|members?|travellers?|travelers?)\b",
     re.I,
 )
 _LUGGAGE_RE = re.compile(
-    rf"\b(\d+|{_NUM_WORD_PATTERN})\s*(?:bags?|backs?|luggage|suitcases?|backpacks?|trolleys?)\b",
+    rf"\b(\d+|{_NUM_WORD_PATTERN}|to|too)\s*(?:bags?|backs?|begs?|beds?|luggage|suitcases?|backpacks?|trolleys?)\b",
     re.I,
 )
+_STT_NUM_HOMOPHONES = {"to": 2, "too": 2, "won": 1, "for": 4}
 _TERMINAL_EXTRACT_RE = re.compile(
     r"\b(terminal\s*\d+|t\s*-?\s*[1-4]|international\s+terminal|domestic\s+terminal)\b",
     re.I,
@@ -54,6 +55,7 @@ _TIME_LATER_RE = re.compile(
     r"\b(?:at|around|by|for)\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm|o'?clock)?)\b"
     r"|\b(\d{1,2}:\d{2}\s*(?:am|pm)?)\b"
     r"|\b(\d{1,2}\s*(?:am|pm))\b"
+    r"|\b((?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(?:am|pm|o'?clock))\b"
     r"|\b(tomorrow|tonight|this\s+evening|later|baad\s+mein|baad\s+me|kal|shaam)\b",
     re.I,
 )
@@ -90,7 +92,7 @@ _ALLERGY_CLAUSE_RE = re.compile(
 _NO_ALLERGY_RE = re.compile(r"\b(no\s+allerg\w*|not\s+allergic|koi\s+allergy\s+nahi)\b", re.I)
 _DIET_NONVEG_RE = re.compile(r"\b(nonveg|non-veg|non\s+veg|non\s*vegetarian|meat|chicken|mutton|egg)\b", re.I)
 _DIET_VEG_RE = re.compile(r"\b(vegetarian|pure\s+veg|veg|veggie|shakahari|शाकाहारी|वेज)\b", re.I)
-_PAYMENT_UPI_RE = re.compile(r"\b(upi|gpay|google\s*pay|phonepe|paytm|online|qr|bhim)\b", re.I)
+_PAYMENT_UPI_RE = re.compile(r"\b(upi|g\s*pay|google\s*pay|phone\s*pe|phonepe|paytm|online|qr|bhim|net\s*banking|wallet)\b", re.I)
 _PAYMENT_CASH_RE = re.compile(r"\b(cash|cod|cash\s+on\s+delivery|offline)\b", re.I)
 _ALONE_RE = re.compile(r"\b(just\s+me|only\s+me|alone|solo|akel[ae])\b", re.I)
 _NO_BAG_RE = re.compile(r"\b(no\s+bags?|zero\s+bags?|0\s+bags?|no\s+luggage|without\s+bags?|koi\s+bag\s+nahi)\b", re.I)
@@ -169,7 +171,10 @@ class ExtractedEntities:
 
 def _clean_place(raw: str) -> str | None:
     s = raw.strip(" .,!?।").strip()
-    s = re.sub(r"^(?:the|my|from|to|too|at)\s+", "", s, flags=re.I).strip()
+    # Strip trailing negation ("Chandigarh not Surat" -> "Chandigarh") so rejected cities never pollute drop.
+    s = re.sub(r"\s+\bnot\s+[a-z\u0900-\u097f\s]{2,30}$", "", s, flags=re.I).strip()
+    # Strip leading STT noise / prepositions ("song Delhi" -> "Delhi", "ab Mumbai" -> "Mumbai").
+    s = re.sub(r"^(?:the|my|from|to|too|at|in|near|song|so|like|actually|student|just|um|uh|ah|ab|make\s+it)\s+", "", s, flags=re.I).strip()
     s = re.sub(r"\s+(?:too|also|please|pls|bro|yaar)$", "", s, flags=re.I).strip()
     # Avoid capturing generic filler words as places.
     if not s or len(s) < 2 or s.lower() in ("now", "right now", "today", "later", "yes", "no", "ok", "okay", "skip"):
@@ -212,21 +217,30 @@ class EntityExtractor:
             if val is not None and val >= 10:
                 ent.budget_inr = val
 
-        # 3. Passengers & luggage
-        if _ALONE_RE.search(norm):
+        # 3. Passengers & luggage (with en-IN STT homophone support + stutter dedupe: "to to two people" -> 2)
+        dedup_norm = re.sub(r"\b(to|too|two)\s+(?:(?:to|too|two)\s+)+(people|persons?|pax|passengers?|bags?|backs?|begs?|beds?|luggage)\b", r"2 \2", norm, flags=re.I)
+        if _ALONE_RE.search(dedup_norm):
             ent.passengers = 1
-        elif m := _PASSENGERS_RE.search(norm):
-            val = parse_number_phrase(m.group(1))
+        elif m := _PASSENGERS_RE.search(dedup_norm):
+            raw_p = m.group(1).strip().lower()
+            val = _STT_NUM_HOMOPHONES.get(raw_p) if raw_p in _STT_NUM_HOMOPHONES else parse_number_phrase(raw_p)
             if val is not None and val >= 1:
                 ent.passengers = val
-        if _NO_BAG_RE.search(norm):
+        elif ask_key == "passengers" and not re.search(r"\b(?:sector|phase|block|terminal|pm|am|baje|suv|sedan|mini|auto|you\s+have|bags?|backs?|begs?|beds?|luggage|suitcases?|trolleys?|backpacks?)\b", dedup_norm, re.I):
+            cleaned_p = dedup_norm.strip(" .,!?।").lower()
+            val = _STT_NUM_HOMOPHONES.get(cleaned_p) if cleaned_p in _STT_NUM_HOMOPHONES else parse_number_phrase(cleaned_p)
+            if val is not None and 1 <= val <= 50:
+                ent.passengers = val
+        if _NO_BAG_RE.search(dedup_norm):
             ent.luggage = 0
-        elif m := _LUGGAGE_RE.search(norm):
-            val = parse_number_phrase(m.group(1))
+        elif m := _LUGGAGE_RE.search(dedup_norm):
+            raw_l = m.group(1).strip().lower()
+            val = _STT_NUM_HOMOPHONES.get(raw_l) if raw_l in _STT_NUM_HOMOPHONES else parse_number_phrase(raw_l)
             if val is not None and val >= 0:
                 ent.luggage = val
         elif ask_key == "luggage":
-            val = parse_number_phrase(norm)
+            cleaned_l = dedup_norm.strip(" .,!?").lower()
+            val = _STT_NUM_HOMOPHONES.get(cleaned_l) if cleaned_l in _STT_NUM_HOMOPHONES else parse_number_phrase(dedup_norm)
             if val is not None and val >= 0:
                 ent.luggage = val
 
@@ -239,9 +253,11 @@ class EntityExtractor:
                 ent.pickup = f"Terminal {norm.strip()}"
 
         # 4. Booking time (rich EN / HI / Hinglish via schedule_service)
-        if _TIME_NOW_RE.search(norm):
+        # Never treat "right now" inside an informational question as a schedule change!
+        from app.global_understanding import is_informational_question
+        if not is_informational_question(norm) and _TIME_NOW_RE.search(norm):
             ent.time = "now"
-        else:
+        elif not is_informational_question(norm):
             from app.schedule_service import parse_schedule
             parsed_sched = parse_schedule(norm)
             if parsed_sched.kind == "scheduled" and parsed_sched.label:
@@ -249,7 +265,7 @@ class EntityExtractor:
             elif parsed_sched.kind == "date_only" and parsed_sched.label:
                 ent.time = parsed_sched.label
             elif m := _TIME_LATER_RE.search(norm):
-                ent.time = (m.group(1) or m.group(2) or m.group(3) or m.group(4)).strip()
+                ent.time = next((g for g in m.groups() if g), "").strip()
 
         # 5. Vehicle category (with STT brand fuzzy support like "Bharati Suzuki" -> Maruti/mini)
         for vehicle, aliases in VEHICLE_SYNONYMS.items():
@@ -276,17 +292,43 @@ class EntityExtractor:
                 if found:
                     ent.restaurant = found["restaurant"]
 
+        from app.booking_guard import has_correction_intent, is_valid_location_candidate
+        is_correction = has_correction_intent(norm)
+
+        def _accept_loc(cand: str | None) -> str | None:
+            cleaned = _clean_place(cand) if cand else None
+            if not cleaned:
+                return None
+            ok, _ = is_valid_location_candidate(cleaned, ask_key=ask_key, full_text=norm, correction=is_correction)
+            return cleaned if ok else None
+
         is_food_from = bool(ent.restaurant or ent.dishes) and not ent.vehicle
+        # Handle explicit single-field pickup correction: "Change my pickup to Mohali"
+        if m_pk := re.search(r"\b(?:change|update|set|switch)\s+(?:my\s+|the\s+)?pickup\s+(?:to|at)\s+(?:the\s+)?([a-z\u0900-\u097f\s]{2,35}?)(?=[.,!?]|$)", norm, re.I):
+            cand_pk = _clean_place(m_pk.group(1))
+            if cand_pk:
+                ok_pk, _ = is_valid_location_candidate(cand_pk, ask_key="pickup", full_text=norm, correction=True)
+                if ok_pk:
+                    ent.pickup = cand_pk
         if m := _ROUTE_FROM_TO_RE.search(norm):
-            ent.pickup = _clean_place(m.group(1))
-            ent.drop = _clean_place(m.group(2))
+            cand_p = _accept_loc(m.group(1))
+            cand_d = _accept_loc(m.group(2))
+            if cand_p and cand_d:
+                ent.pickup = cand_p
+                ent.drop = cand_d
+            elif cand_p and not _PAYMENT_CASH_RE.search(norm) and not _PAYMENT_UPI_RE.search(norm):
+                ent.pickup = cand_p
+            elif cand_d and not _PAYMENT_CASH_RE.search(norm) and not _PAYMENT_UPI_RE.search(norm):
+                ent.drop = cand_d
         elif m := _ROUTE_HINGLISH_RE.search(norm):
-            ent.pickup = _clean_place(m.group(1))
-            ent.drop = _clean_place(m.group(2))
+            ent.pickup = _accept_loc(m.group(1))
+            ent.drop = _accept_loc(m.group(2))
         elif not is_food_from:
-            # Handle "Can you book a cab for me Chandigarh to Delhi?" (strip leading command words).
+            # Handle "Can you book a cab for me Chandigarh to Delhi?", "Make it Bangalore to Pune",
+            # "Actually I want Delhi to Agra".
             cleaned_for_route = re.sub(
-                r"^(?:can\s+you\s+|could\s+you\s+|please\s+|pls\s+|i\s+(?:want|need)\s+(?:to\s+)?)*"
+                r"^(?:actually\s+|instead\s+|make\s+it\s+|change\s+it\s+to\s+|"
+                r"can\s+you\s+|could\s+you\s+|please\s+|pls\s+|i\s+(?:want|need)\s+(?:to\s+)?)*"
                 r"(?:book\s+(?:a\s+)?(?:cab|ride|taxi)\s+(?:for\s+me\s+)?|(?:a\s+)?(?:cab|ride|taxi)\s+(?:for\s+me\s+)?)*"
                 r"(?:from\s+)?",
                 "",
@@ -299,28 +341,30 @@ class EntityExtractor:
                 cleaned_for_route,
                 re.I,
             ):
-                p = _clean_place(m.group(1))
-                d = _clean_place(m.group(2))
-                if p and d and not re.search(
+                p_raw = _clean_place(m.group(1))
+                d_raw = _clean_place(m.group(2))
+                ok_p = bool(p_raw and is_valid_location_candidate(p_raw, ask_key="pickup", full_text=norm, correction=True)[0])
+                ok_d = bool(d_raw and is_valid_location_candidate(d_raw, ask_key="drop", full_text=norm, correction=True)[0])
+                if ok_p and ok_d and not re.search(
                     r"\b(book|need|want|cab|taxi|ride|i|me|please|go|take|get|"
                     r"change|destination|drop|pickup|make|update|switch|set|time|date|"
                     r"passenger|passengers|bag|bags|luggage|people|person)\b",
-                    p, re.I,
+                    p_raw, re.I,
                 ):
-                    ent.pickup = p
-                    ent.drop = d
-            if not ent.drop:
+                    ent.pickup = p_raw
+                    ent.drop = d_raw
+            if not ent.drop and not re.search(r"\bpickup\s+(?:to|at|from)\b", norm, re.I):
                 if m := _TO_ONLY_RE.search(norm):
-                    ent.drop = _clean_place(m.group(1))
+                    ent.drop = _accept_loc(m.group(1))
             if not ent.pickup:
                 if m := _FROM_ONLY_RE.search(norm):
-                    ent.pickup = _clean_place(m.group(1))
+                    ent.pickup = _accept_loc(m.group(1))
 
         # Short single-place answer when explicitly asked for pickup/drop.
         if ask_key == "pickup" and not ent.pickup and not ent.drop:
-            ent.pickup = _clean_place(norm)
+            ent.pickup = _accept_loc(norm)
         elif ask_key == "drop" and not ent.drop:
-            ent.drop = _clean_place(norm)
+            ent.drop = _accept_loc(norm)
         elif ask_key == "address" and not ent.address and not ent.restaurant:
             ent.address = _clean_place(norm)
 
