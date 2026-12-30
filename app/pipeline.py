@@ -1097,14 +1097,18 @@ async def _carry_out(session_id: str, session: Session, turn: Turn, result: Step
         reply_source = "sarvam" if live else "template"
     chat_ms = chat_ms if live or chat_live else None
 
+    envelope = _envelope(session_id, session)
     active_currency = "INR"
     if fired and fired[-1].get("endpoint") == "cab_booking":
         resp_c = (fired[-1].get("response") or {}).get("currency")
         if resp_c:
             active_currency = resp_c
+    elif (envelope.get("view") or {}).get("currency") == "USD":
+        active_currency = "USD"
     elif (result.intent == "cab_booking" or session.intent == "cab_booking"):
         pickup_val = str(result.slots.get("pickup") or session.slots.get("pickup") or "")
-        active_currency = currency.currency_for_city(pickup_val)["code"]
+        drop_val = str(result.slots.get("drop") or session.slots.get("drop") or "")
+        active_currency = currency.currency_for_city(pickup_val, drop=drop_val)["code"]
     if active_currency == "USD" and reply:
         reply = currency.apply_currency_symbol(reply, "USD")
 

@@ -1,30 +1,45 @@
-"""Single source of truth for multi-currency detection and formatting (India INR / USA USD).
+"""Single source of truth for multi-currency detection and formatting.
 
-Keeps all existing India flows 100% unchanged (defaulting to INR / ₹).
+Rule:
+- Inside India  -> INR (₹)
+- Outside India -> USD ($)
+
+Uses geocoded country_code / India lat-lng bounding box when available, with a
+fast keyword fallback for offline tests and before geocoding runs.
 """
 
 from __future__ import annotations
 
 import re
 
-# Known USA cities/airports/aliases (matches seeded service_locations + common variants).
-_US_LOCATION_TOKENS = (
-    "new york", "nyc", "manhattan", "brooklyn", "queens", "bronx", "staten island",
-    "jfk", "laguardia", "lga", "newark", "ewr", "jersey city", "hoboken",
+# Approximate geographic bounding box of India (generous to avoid false USD on border towns).
+_INDIA_LAT_MIN, _INDIA_LAT_MAX = 6.0, 37.5
+_INDIA_LNG_MIN, _INDIA_LNG_MAX = 68.0, 97.5
+
+# Fast keyword hints for locations clearly outside India (including no-space variants like "newyork").
+_OUTSIDE_INDIA_TOKENS = (
+    # USA
+    "new york", "newyork", "nyc", "manhattan", "brooklyn", "queens", "bronx", "staten island",
+    "jfk", "laguardia", "lga", "newark", "ewr", "jersey city", "new jersey", "hoboken",
     "boston", "logan airport", "philadelphia", "philly", "washington", "dc",
     "albany", "buffalo", "niagara",
     "los angeles", "san francisco", "chicago", "miami", "seattle", "austin",
-    "dallas", "houston", "atlanta", "denver", "orlando", "las vegas",
+    "dallas", "houston", "atlanta", "denver", "orlando", "las vegas", "usa", "united states",
+    # Other common international hubs
+    "london", "manchester", "heathrow", "gatwick", "uk", "united kingdom", "england",
+    "dubai", "abu dhabi", "sharjah", "uae", "doha", "qatar", "riyadh",
+    "singapore", "bangkok", "tokyo", "paris", "berlin", "frankfurt", "amsterdam",
+    "toronto", "vancouver", "montreal", "canada", "sydney", "melbourne", "australia",
 )
 
-_US_STATES = {
+_OUTSIDE_INDIA_STATES = {
     "new york", "new jersey", "massachusetts", "pennsylvania",
     "district of columbia", "california", "texas", "florida",
     "illinois", "washington", "georgia", "colorado", "nevada",
 }
 
-_US_WORD_RE = re.compile(
-    r"\b(" + "|".join(re.escape(tok) for tok in sorted(_US_LOCATION_TOKENS, key=len, reverse=True)) + r")\b",
+_OUTSIDE_INDIA_RE = re.compile(
+    r"(?<!\w)(" + "|".join(re.escape(tok) for tok in sorted(_OUTSIDE_INDIA_TOKENS, key=len, reverse=True)) + r")(?!\w)",
     re.IGNORECASE,
 )
 
@@ -38,28 +53,60 @@ _USD_RATES: dict[str, tuple[float, float, float]] = {
 _USD_AIRPORT_SURCHARGE = 10.0
 
 
-def is_us_location(city: str | None = None, state: str | None = None) -> bool:
-    """True when the pickup/location string clearly refers to a USA city or state."""
+def is_in_india_coords(lat: float | None, lng: float | None) -> bool:
+    """True if (lat, lng) falls inside India's bounding box."""
+    if lat is None or lng is None:
+        return True
+    return (_INDIA_LAT_MIN <= float(lat) <= _INDIA_LAT_MAX) and (_INDIA_LNG_MIN <= float(lng) <= _INDIA_LNG_MAX)
+
+
+def is_outside_india(
+    city: str | None = None,
+    state: str | None = None,
+    *,
+    drop: str | None = None,
+    coords: tuple[float, float] | None = None,
+    country_code: str | None = None,
+) -> bool:
+    """True when the trip is outside India (geocoded country_code, coords, or text hints)."""
+    if country_code:
+        return country_code.strip().lower() != "in"
+    if coords is not None:
+        if not is_in_india_coords(coords[0], coords[1]):
+            return True
     st = (state or "").strip().lower()
-    if st in _US_STATES:
+    if st in _OUTSIDE_INDIA_STATES:
         return True
-    text = (city or "").strip().lower()
-    if not text:
-        return False
-    if text in ("usa", "us", "united states"):
-        return True
-    return bool(_US_WORD_RE.search(text))
+    for raw in (city, drop):
+        text = (raw or "").strip().lower()
+        if not text:
+            continue
+        # Handle hyphenated/camel-cased names like "NewYork-Presbyterian".
+        if _OUTSIDE_INDIA_RE.search(text.replace("-", " ").replace(",", " ")):
+            return True
+    return False
 
 
-def currency_for_city(city: str | None = None, state: str | None = None) -> dict[str, str]:
-    """Return currency metadata dict for a city/state."""
-    if is_us_location(city, state):
+# Backward-compatible alias used by older callers.
+is_us_location = is_outside_india
+
+
+def currency_for_city(
+    city: str | None = None,
+    state: str | None = None,
+    *,
+    drop: str | None = None,
+    coords: tuple[float, float] | None = None,
+    country_code: str | None = None,
+) -> dict[str, str]:
+    """Return currency metadata dict for a trip (outside India -> USD / $, India -> INR / ₹)."""
+    if is_outside_india(city, state, drop=drop, coords=coords, country_code=country_code):
         return {"code": "USD", "symbol": "$", "label": "dollars"}
     return {"code": "INR", "symbol": "₹", "label": "rupees"}
 
 
 def usd_fare(vehicle_kind: str, distance_km: float, *, is_airport: bool = False) -> dict[str, float]:
-    """Calculate a realistic USD fare breakdown for a USA trip."""
+    """Calculate a realistic USD fare breakdown for a trip outside India."""
     kind = (vehicle_kind or "sedan").strip().lower()
     base, per_km, min_fare = _USD_RATES.get(kind, _USD_RATES["sedan"])
     dist_charge = round(max(0.0, float(distance_km)) * per_km, 2)

@@ -122,9 +122,10 @@ def cab_options(slots: dict, prefs: dict) -> list[dict]:
     sched_dt = service._scheduled_dt(slots) if hasattr(service, "_scheduled_dt") else None
     out = []
     for kind, info in service.types(pickup=slots.get("pickup", ""), scheduled_dt=sched_dt).items():
-        fare = service.quote({**slots, "vehicle": kind})["fare_inr"]
+        q = service.quote({**slots, "vehicle": kind})
+        fare = q["fare_inr"]
         out.append({"id": kind, "model": info["model"], "seats": info["seats"], "bags": info["bags"],
-                    "line": info["line"], "fare_inr": fare,
+                    "line": info["line"], "fare_inr": fare, "currency": q.get("currency", "INR"),
                     "fits": people <= info["seats"] and bags <= info["bags"],
                     "over_budget": budget is not None and fare > budget, "recommended": False})
     out.sort(key=lambda o: o["fare_inr"])
@@ -611,11 +612,15 @@ def build_view(session, tracked: list[dict] = ()) -> dict:
     if ask:
         chips = _ask_chips(ask, session.slots)
     if stage == "quoting" and task == "cab_booking":
+        cab_opts = cab_options(session.slots, session.prefs)
         options = [_option(o["id"], f"{o['id'].upper() if o['id'] == 'suv' else o['id'].title()} · {o['model']}",
                            f"Seats {o['seats']}, {o['bags']} bag{'' if o['bags'] == 1 else 's'}" + ("" if o["fits"] else " · too small"),
                            o["fare_inr"], o["over_budget"], o["recommended"], o["id"] if o["fits"] else None)
-                   for o in cab_options(session.slots, session.prefs)]
-    elif task == "food_ordering" and stage in ("collecting", "quoting"):
+                   for o in cab_opts]
+        cab_opts_currency = cab_opts[0].get("currency") if cab_opts else None
+    else:
+        cab_opts_currency = None
+    if task == "food_ordering" and stage in ("collecting", "quoting"):
         options = food_options(session)
     if stage == "offering" and session.offer:
         o = session.offer
@@ -663,8 +668,12 @@ def build_view(session, tracked: list[dict] = ()) -> dict:
     active_currency = "INR"
     if task == "cab_booking":
         active_currency = (
-            (ride and ride.get("currency"))
-            or _cur.currency_for_city(str(session.slots.get("pickup") or ""))["code"]
+            cab_opts_currency
+            or (ride and ride.get("currency"))
+            or _cur.currency_for_city(
+                str(session.slots.get("pickup") or ""),
+                drop=str(session.slots.get("drop") or ""),
+            )["code"]
         )
     if offer and active_currency == "USD":
         offer["title"] = _cur.apply_currency_symbol(offer["title"], "USD")

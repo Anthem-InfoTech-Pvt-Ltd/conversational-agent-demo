@@ -140,7 +140,13 @@ class CabBooking(MockService):
         kind = self._vehicle(wanted, all_types)
         rate = all_types[kind]
         km = self._distance_km(pickup, drop)
-        cur_info = currency.currency_for_city(pickup)
+        pickup_coords = _GEO_CACHE.get(pickup.strip().lower())
+        drop_coords = _GEO_CACHE.get(drop.strip().lower()) if drop and drop != "Not given" else None
+        cur_info = currency.currency_for_city(
+            pickup,
+            drop=None if drop == "Not given" else drop,
+            coords=pickup_coords or drop_coords,
+        )
         cur_code = cur_info["code"]
         cur_sym = cur_info["symbol"]
         is_airport = "airport" in pickup.lower() or "airport" in drop.lower()
