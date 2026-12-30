@@ -106,6 +106,8 @@ async def speech_transcribe(
     language_hint: str = Form("auto"),
 ) -> dict:
     from app.speech.whisper_provider import whisper_provider
+import utils.transport
+import utils.session
     raw = await audio.read()
     return whisper_provider.transcribe_bytes(raw, language_hint=language_hint).to_dict()
 
