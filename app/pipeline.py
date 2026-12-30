@@ -15,13 +15,15 @@ own response, so the page works where streaming doesn't (serverless).
 """
 
 import json
+import asyncio
 import re
 import time
 import uuid
 
-from app import (actions, budget, config, db, decider, desk, handoff, input_validator, lang, phrases, sarvam, selling,
-                 services, sessionlog, state as saved_state, tracking)
+from app import (actions, activity, budget, config, db, decider, desk, fallback_router, global_understanding, handoff, input_validator, lang, phrases, post_booking, sarvam, selling,
+                 services, sessionlog, state as saved_state, support_strategy, tracking)
 from app.local_engine import create_engine
+from app.conversation import manager as conv_manager
 from app.decider import Decision, Slots
 
 _local_engine = create_engine()
@@ -339,6 +341,7 @@ async def resume(session_id: str, state: str | None = None) -> dict:
     the snapshot returned says the bot is no longer paused."""
     session = session_for(session_id)
     async with session.lock:
+        activity.set_context(session_id, None)
         saved_state.restore(session_id, session, state)
         handoff.resume(session_id)
         desk.close(session_id)
@@ -478,6 +481,7 @@ async def run_turn(session_id: str, text: str, language: str | None = None, spea
         # Suppress duplicate STT / WebSocket / retry events within 2s without dropping real repeats later.
         return {**prev[2], "deduplicated": True, "turn_id": turn_id}
     async with session.lock:
+        activity.set_context(session_id, turn_id)
         saved_state.restore(session_id, session, state)
         language = lang.follow(language, text, session.language if session.history else None)
         if handoff.is_paused(session_id):
@@ -564,6 +568,47 @@ async def run_turn(session_id: str, text: str, language: str | None = None, spea
                 "turn_id": turn_id,
                 **_envelope(session_id, session),
             }
+        # Phase 1 Human-Like Conversation Engine (fragments, language, frustration, FAQ interruption)
+        intel = conv_manager.analyze_turn(session_id, text, turn_id=turn_id)
+        turn.emit("conversation_meta", **intel.to_event())
+        if intel.is_incomplete_fragment and not session.stage == "confirming":
+            return {
+                "session_id": session_id,
+                "intent": session.intent,
+                "action": "wait",
+                "reply": None,
+                "waiting_fragment": True,
+                "continue_listening": True,
+                "events": turn.events,
+                "fires": [],
+                "paused": False,
+                "language": intel.language,
+                "transcript": text,
+                "turn_id": turn_id,
+                "speech_gen_id": intel.speech_gen_id,
+                **_envelope(session_id, session),
+            }
+        if intel.faq_answer and session.intent in selling.TASKS and session.stage == "collecting" and session.ask:
+            faq_reply = f"{intel.faq_answer} {session.ask['text']}"
+            return {
+                "session_id": session_id,
+                "intent": session.intent,
+                "action": "ask_followup",
+                "reply": faq_reply,
+                "continue_listening": True,
+                "events": turn.events,
+                "fires": [],
+                "paused": False,
+                "language": intel.language,
+                "transcript": text,
+                "turn_id": turn_id,
+                "speech_gen_id": intel.speech_gen_id,
+                **_envelope(session_id, session),
+            }
+        if intel.merged_fragment:
+            text = intel.effective_text
+        if intel.language in ("en-IN", "hi-IN", "hinglish") and conv_manager.state(session_id).explicit_language_preference:
+            language = intel.language
         start = started or time.perf_counter()
         groq_start = time.perf_counter()
         groq_ms = None
@@ -581,53 +626,226 @@ async def run_turn(session_id: str, text: str, language: str | None = None, spea
         fast_reply_key = None
         local_res = None
         if config.USE_LOCAL_ENGINE and not config.ENABLE_EXTERNAL_LLM:
+            # V3.0 Post-Booking Experience: booking ID recall, "latest" scheduling clarification,
+            # and natural gratitude farewell after a completed booking.
+            _has_cab_done = bool(session.stage == "done" or tracking.booking(session_id, "cab_booking"))
+            if post_booking.is_booking_id_recall(text):
+                return {
+                    "session_id": session_id,
+                    "intent": session.intent or "cab_booking",
+                    "action": "track",
+                    "reply": post_booking.booking_id_recall_reply(session_id),
+                    "continue_listening": True,
+                    "events": turn.events,
+                    "fires": [],
+                    "paused": False,
+                    "end_call": False,
+                    "language": language,
+                    "transcript": text,
+                    "turn_id": turn_id,
+                    "speech_gen_id": intel.speech_gen_id,
+                    **_envelope(session_id, session),
+                }
+            if post_booking.is_post_booking_farewell(text, has_completed_booking=_has_cab_done):
+                return {
+                    "session_id": session_id,
+                    "intent": "goodbye",
+                    "action": "chat",
+                    "reply": "You're welcome! Have a safe journey. Goodbye!",
+                    "continue_listening": False,
+                    "events": turn.events,
+                    "fires": [],
+                    "paused": False,
+                    "end_call": True,
+                    "language": language,
+                    "transcript": text,
+                    "turn_id": turn_id,
+                    "speech_gen_id": intel.speech_gen_id,
+                    **_envelope(session_id, session),
+                }
+            if post_booking.is_latest_schedule_ambiguity(text, ask_key=ask_key_now):
+                return {
+                    "session_id": session_id,
+                    "intent": session.intent or "cab_booking",
+                    "action": "ask_followup",
+                    "reply": "Did you mean you'd like to schedule the ride for later?",
+                    "continue_listening": True,
+                    "events": turn.events,
+                    "fires": [],
+                    "paused": False,
+                    "end_call": False,
+                    "language": language,
+                    "transcript": text,
+                    "turn_id": turn_id,
+                    "speech_gen_id": intel.speech_gen_id,
+                    **_envelope(session_id, session),
+                }
+            # V2.7 Persistent Support Context: intercept existing-booking problems
+            # ("I book the cab but the cab is not here", "I already book the cab")
+            # BEFORE new-booking routing so we NEVER ask for pickup/drop or open
+            # premature complaint tickets.
+            _sup_out = support_strategy.handle_support_turn(
+                session_id, text, language=language, turn_id=turn_id
+            )
+            if _sup_out is not None:
+                turn.emit("support_context", **support_strategy.state(session_id).to_dict())
+                if _sup_out.get("handoff"):
+                    decision = Decision(
+                        intent="human_handoff", confidence=0.95, slots=Slots(),
+                        missing_slots=[], action="handoff", followup_question_hint=None,
+                        reason=f"Support escalation ({_sup_out.get('category')})",
+                    )
+                    result = step(session, decision, ride=tracking.booking(session_id, "cab_booking"),
+                                  order=tracking.booking(session_id, "food_ordering"))
+                    return await _carry_out(session_id, session, turn, result, "support_context", decision, text, language,
+                                            speak, stt_ms, None, start, prior_context=prior_context, turn_id=turn_id)
+                return {
+                    "session_id": session_id,
+                    "intent": "support",
+                    "action": _sup_out["action"],
+                    "reply": _sup_out["reply"],
+                    "continue_listening": True,
+                    "events": turn.events,
+                    "fires": [],
+                    "paused": False,
+                    "end_call": False,
+                    "language": language,
+                    "transcript": text,
+                    "turn_id": turn_id,
+                    "speech_gen_id": intel.speech_gen_id,
+                    **_envelope(session_id, session),
+                }
+            # V2.5 Global Conversation Understanding Layer (runs BEFORE stage-specific booking logic).
+            _g_ask_key = session.ask["key"] if (prior_context["stage"] == "collecting" and session.ask) else None
+            _g_ask_text = session.ask["text"] if (prior_context["stage"] == "collecting" and session.ask) else None
+            _g_analysis = global_understanding.analyze_turn(
+                text,
+                intent=session.intent,
+                stage=session.stage,
+                ask_key=_g_ask_key,
+                ask_text=_g_ask_text,
+                slots=session.slots,
+                prefs=session.prefs,
+                quote=session.quote,
+            )
+            turn.emit("global_understanding", **_g_analysis.to_trace_dict())
+            if _g_analysis.is_question and _g_analysis.question_reply:
+                return {
+                    "session_id": session_id,
+                    "intent": session.intent or "cab_booking",
+                    "action": "ask_followup",
+                    "reply": _g_analysis.question_reply,
+                    "continue_listening": True,
+                    "events": turn.events,
+                    "fires": [],
+                    "paused": False,
+                    "end_call": False,
+                    "language": language,
+                    "transcript": text,
+                    "turn_id": turn_id,
+                    "speech_gen_id": intel.speech_gen_id,
+                    **_envelope(session_id, session),
+                }
+            if _g_analysis.correction.detected and _g_analysis.correction.clarification_question:
+                return {
+                    "session_id": session_id,
+                    "intent": session.intent or "cab_booking",
+                    "action": "ask_followup",
+                    "reply": _g_analysis.correction.clarification_question,
+                    "continue_listening": True,
+                    "events": turn.events,
+                    "fires": [],
+                    "paused": False,
+                    "end_call": False,
+                    "language": language,
+                    "transcript": text,
+                    "turn_id": turn_id,
+                    "speech_gen_id": intel.speech_gen_id,
+                    **_envelope(session_id, session),
+                }
+            activity.emit("UNDERSTANDING", session_id=session_id, turn_id=turn_id)
+            await asyncio.sleep(0)
             local_res = _local_engine.process(
                 session, text,
                 ride=tracking.booking(session_id, "cab_booking"),
                 order=tracking.booking(session_id, "food_ordering"),
             )
-            # Hybrid fallback: call Groq when local engine is unsure (low confidence),
-            # missed a cab choice during quoting, OR made zero progress on the open question
-            # (e.g. garbled STT like "BP Plus." when asked "now or later?").
-            prior_ask_key = prior_context["stage"] == "collecting" and session.ask and session.ask["key"]
-            asked_same_again = (
-                prior_ask_key
-                and local_res.step.stage == "collecting"
-                and local_res.step.missing_slots
-                and local_res.step.action == "ask_followup"
-                and not local_res.entities.to_slots_dict()
-                and local_res.intent_result.intent not in ("accept", "reject", "cancellation", "human_handoff", "tracking", "conflict_resolution", "recommendation_request")
-            )
-            missed_cab_choice = (
-                prior_context["stage"] == "quoting"
-                and prior_context["intent"] == "cab_booking"
-                and local_res.entities.vehicle is None
-                and local_res.intent_result.intent not in ("accept", "reject", "price_objection", "cheapest_request", "cancellation", "human_handoff", "tracking", "conflict_resolution")
-            )
-            # Universal hybrid fallback rule: only let local_engine answer when it
-            # is genuinely high-confidence (exact/regex). Any fuzzy guess, medium/low
-            # confidence, missed cab choice, or repeated question goes straight to Groq.
-            is_fuzzy = local_res.intent_result.matched.startswith("fuzzy")
-            use_groq_fallback = (
+            # V2.3 Centralized Fallback Router: evaluate context conflict, destructive
+            # commands, missing expected entities, and unreliable STT BEFORE accepting local
+            # or triggering Groq fallback.
+            prior_ask_key = session.ask["key"] if (prior_context["stage"] == "collecting" and session.ask) else None
+            groq_available = (
                 config.ENABLE_GROQ_FALLBACK
                 and bool(config.GROQ_API_KEY)
                 and not config.OFFLINE
-                and (
-                    local_res.confidence_band != "high"
-                    or is_fuzzy
-                    or missed_cab_choice
-                    or asked_same_again
-                )
             )
+            fb_decision = fallback_router.route_turn(
+                transcript=text,
+                stage=prior_context["stage"],
+                ask_key=prior_ask_key,
+                local_intent=local_res.intent_result.intent,
+                local_confidence_band=local_res.confidence_band,
+                local_matched=local_res.intent_result.matched,
+                extracted_entities=local_res.entities.to_slots_dict(),
+                stt_confidence=stt_confidence,
+                groq_available=groq_available,
+            )
+            use_groq_fallback = fb_decision.groq_fallback_called and groq_available
             if use_groq_fallback:
+                activity.emit("RETRYING", session_id=session_id, turn_id=turn_id)
+                await asyncio.sleep(0)
                 groq_start = time.perf_counter()
                 decision = await decider.decide(session.state(), session.history)
                 groq_ms = int((time.perf_counter() - groq_start) * 1000)
                 if decision is not None:
+                    fb_decision.groq_response_status = "ok"
+                    # Never let Groq hallucinate a booking cancellation on ambiguous STT (e.g. "back" -> bag)
+                    # while actively collecting details unless the user explicitly asked to cancel.
+                    if (
+                        prior_context["stage"] == "collecting"
+                        and decision.user_move == "cancel"
+                        and not fallback_router.is_explicit_cancellation(text)
+                    ):
+                        fb_decision.context_conflict = True
+                        fb_decision.cancel_allowed = False
+                        fb_decision.trigger_reason = f"blocked_groq_cancel:{text}"
+                        decision = decision.model_copy(update={
+                            "intent": prior_context["intent"] or decision.intent,
+                            "action": "ask_followup",
+                            "user_move": "none",
+                            "reason": f"Guard: blocked unconfirmed Groq cancel on {text!r}",
+                        })
+                    # Guard against Groq hallucinating passenger/luggage counts (e.g. "pre people" -> 4)
+                    # when the transcript contains zero numeric evidence.
+                    _has_num_evidence = bool(re.search(
+                        r"\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+                        r"ek|do|teen|chaar|char|paanch|panch|chhe|saat|aath|nau|das|"
+                        r"alone|solo|just\s+me|only\s+me|couple|no\s+bags?|zero|none|nil)\b|"
+                        r"एक|दो|तीन|चार|पांच|पाँच|छह|सात|आठ|नौ|दस",
+                        text,
+                        re.I,
+                    ))
+                    if (
+                        prior_ask_key in ("passengers", "luggage")
+                        and not _has_num_evidence
+                        and (decision.slots.passengers is not None or decision.slots.luggage is not None)
+                    ):
+                        cleaned_slots = decision.slots.model_copy(update={
+                            "passengers": prior_context["prefs"].get("passengers"),
+                            "luggage": prior_context["prefs"].get("luggage"),
+                        })
+                        decision = decision.model_copy(update={
+                            "intent": prior_context["intent"] or "cab_booking",
+                            "slots": cleaned_slots,
+                            "action": "ask_followup",
+                            "followup_question_hint": "How many passengers? You can just say the number.",
+                            "reason": f"Guard: blocked unsupported numeric guess on {text!r}",
+                        })
                     source = "groq_fallback"
                     result = step(session, decision, ride=tracking.booking(session_id, "cab_booking"),
                                   order=tracking.booking(session_id, "food_ordering"))
                 else:
+                    fb_decision.groq_response_status = "unavailable_or_failed"
                     result = local_res.step
                     decision = local_res.decision
                     fast_reply_key = local_res.reply_key
@@ -639,6 +857,7 @@ async def run_turn(session_id: str, text: str, language: str | None = None, spea
                 fast_reply_key = local_res.reply_key
                 source = "local_engine"
                 groq_ms = None  # Never report local engine time under the "Groq" timing row.
+            turn.emit("fallback_router", **fb_decision.to_trace_dict())
         elif config.GROQ_API_KEY and (fast := _fast_step(session, text)):
             result, fast_reply_key = fast
             source = "fast_path"
@@ -652,6 +871,35 @@ async def run_turn(session_id: str, text: str, language: str | None = None, spea
             said, source = _stub_decision(session, text), "stub"
             result = step(session, said, ride=tracking.booking(session_id, "cab_booking"),
                           order=tracking.booking(session_id, "food_ordering"))
+        # Always confirm extracted passengers/luggage numbers back to the user so they know
+        # exactly what the AI understood even when browser STT shows a homophone ("to people one back").
+        if session.intent == "cab_booking" and result.stage == "collecting" and result.action == "ask_followup":
+            old_p = prior_context["prefs"].get("passengers")
+            old_l = prior_context["prefs"].get("luggage")
+            new_p = session.prefs.get("passengers")
+            new_l = session.prefs.get("luggage")
+            parts: list[str] = []
+            if new_p is not None and new_p != old_p:
+                if language == "hi-IN":
+                    parts.append(f"{new_p} लोग")
+                elif language == "hinglish":
+                    parts.append(f"{new_p} log")
+                else:
+                    parts.append(f"{new_p} {'person' if new_p == 1 else 'people'}")
+            if new_l is not None and new_l != old_l:
+                if language == "hi-IN":
+                    parts.append(f"{new_l} बैग")
+                else:
+                    parts.append(f"{new_l} {'bag' if new_l == 1 else 'bags'}")
+            if parts:
+                ack_prefix = (
+                    f"ठीक है — {', '.join(parts)}।"
+                    if language == "hi-IN"
+                    else f"Theek hai — {', '.join(parts)}."
+                    if language == "hinglish"
+                    else f"Got it — {', '.join(parts)}."
+                )
+                result.note = f"{ack_prefix} {result.note}".strip() if result.note else ack_prefix
         resp = await _carry_out(session_id, session, turn, result, source, decision, text, language,
                                 speak, stt_ms, groq_ms, start, fast_reply_key=fast_reply_key,
                                 prior_context=prior_context, turn_id=turn_id)
@@ -665,6 +913,7 @@ async def run_action(session_id: str, type_: str, value=None, state: str | None 
     session = session_for(session_id)
     turn = Turn(session_id)
     async with session.lock:
+        activity.set_context(session_id, None)
         saved_state.restore(session_id, session, state)
         if handoff.is_paused(session_id):
             return _paused_reply(session_id, session, turn, f"[tapped {type_}]", session.language)
@@ -694,6 +943,55 @@ async def _carry_out(session_id: str, session: Session, turn: Turn, result: Step
               action=result.action, reason=result.reason, stage=result.stage)
     turn.emit("frustration", value=round(result.frustration, 2),
               escalated=result.action == "handoff" and "upset" in result.reason)
+
+    # V2.6 AI-First Customer Support Gate: on a general first request for customer care,
+    # politely offer AI assistance once before triggering the existing dummy handoff.
+    if result.action == "handoff" and source != "tap":
+        offer_first, offer_reply = support_strategy.should_offer_ai_first(
+            session_id, text, language=language, reason=result.reason or ""
+        )
+        if offer_first and offer_reply:
+            # Restore prior booking state cleared by dialogue.step(human_handoff) so nothing is lost!
+            if prior_context:
+                session.intent = prior_context["intent"]
+                session.stage = prior_context["stage"]
+                session.slots = dict(prior_context["slots"])
+                session.prefs = {k: (list(v) if isinstance(v, list) else v) for k, v in prior_context["prefs"].items()}
+            turn.emit("support_strategy", **support_strategy.state(session_id).to_dict())
+            return {
+                "session_id": session_id,
+                "intent": session.intent or "smalltalk",
+                "action": "ask_followup",
+                "reply": offer_reply,
+                "continue_listening": True,
+                "events": turn.events,
+                "fires": [],
+                "paused": False,
+                "end_call": False,
+                "language": language,
+                "transcript": text,
+                "turn_id": turn_id,
+                **_envelope(session_id, session),
+            }
+
+    if result.action == "handoff":
+        # Preserve active booking details across dummy support handoff so Return to AI keeps them.
+        if prior_context and prior_context.get("slots") and not session.slots:
+            session.slots = dict(prior_context["slots"])
+            session.intent = prior_context["intent"]
+            session.stage = prior_context["stage"]
+            session.prefs = {k: (list(v) if isinstance(v, list) else v) for k, v in prior_context["prefs"].items()}
+        activity.emit("CONNECTING_AGENT", session_id=session_id, turn_id=turn_id)
+        await asyncio.sleep(0)
+    elif result.action == "track":
+        activity.emit("CHECKING_ORDER", session_id=session_id, turn_id=turn_id)
+        await asyncio.sleep(0)
+    elif result.fires and result.intent == "cab_booking":
+        activity.emit("PROCESSING_BOOKING", session_id=session_id, turn_id=turn_id)
+        await asyncio.sleep(0)
+    elif result.intent == "food_ordering" and result.stage == "quoting":
+        activity.emit("SEARCHING_FOOD", session_id=session_id, turn_id=turn_id)
+        await asyncio.sleep(0)
 
     fired, tracked = [], None
     chat_ms, chat_live = 0, False

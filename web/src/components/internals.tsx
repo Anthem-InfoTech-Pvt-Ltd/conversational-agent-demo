@@ -2,7 +2,7 @@
 // how long each stage took, what it cost. Nothing here is part of the customer's screen.
 
 import { type ReactNode, useRef, useState } from 'react'
-import { DownloadIcon, ExternalLinkIcon, PlayIcon } from 'lucide-react'
+import { AlertTriangleIcon, CarIcon, DownloadIcon, ExternalLinkIcon, HeadsetIcon, PlayIcon, UtensilsIcon } from 'lucide-react'
 import { Button, buttonVariants } from '@/components/ui/button'
 import type { SavedSession } from '@/lib/api'
 import type { Call, CallSnapshot } from '@/lib/call'
@@ -45,15 +45,17 @@ export function Internals({
   onSent?: () => void
 }) {
   return (
-    <div className="flex flex-col gap-3 text-sm">
+    <div className="flex flex-col gap-2.5 text-sm">
       <Credits monitor={monitor} />
       <Endpoints monitor={monitor} />
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(15rem,1fr))] gap-3">
+      <div className="grid grid-cols-1 gap-2.5">
         <Slots slots={monitor.slots} />
         <StageTimings timings={monitor.timings} />
+        <div className="grid grid-cols-2 gap-2.5">
+          <Frustration history={monitor.frustration} />
+          <Tracking monitor={monitor} />
+        </div>
         <Decision monitor={monitor} />
-        <Frustration history={monitor.frustration} />
-        <Tracking monitor={monitor} />
       </div>
       <Log fires={monitor.fires} onClear={call.monitor.clearFires} />
       <Controls call={call} agent={agent} onSent={onSent} />
@@ -63,9 +65,11 @@ export function Internals({
 
 function Panel({ title, note, children }: { title: string; note?: ReactNode; children?: ReactNode }) {
   return (
-    <section aria-label={title} className="bg-card min-w-0 rounded-xl border p-3">
-      <h2 className="font-medium">{title}</h2>
-      {note ? <p className="text-muted-foreground text-xs">{note}</p> : null}
+    <section aria-label={title} className="bg-card min-w-0 rounded-xl border px-3 py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 className="text-muted-foreground text-[11px] font-semibold tracking-wider uppercase">{title}</h2>
+        {note ? <p className="text-muted-foreground truncate text-[11px] tabular-nums">{note}</p> : null}
+      </div>
       {children}
     </section>
   )
@@ -86,11 +90,18 @@ function Credits({ monitor: { server, credits, budgetStopped } }: { monitor: Mon
   const { session, total, limit } = credits
   const level = total >= limit ? 'var(--level-bad)' : total >= limit - 150 ? 'var(--level-warn)' : 'var(--stage-stt)'
   return (
-    <section aria-label="Credits" className="bg-card rounded-xl border p-3" style={color(level)}>
-      <div className="flex flex-wrap justify-between gap-x-3 text-xs tabular-nums">
-        <span className="font-medium">{SERVER[server]}</span>
-        <span>
-          Session {paise(session)} · Total {paise(total)} of ₹{CREDITS_INR.toLocaleString('en-IN')}
+    <section
+      aria-label="Credits"
+      className="rounded-xl border border-teal-500/20 bg-gradient-to-r from-teal-500/10 via-card to-card px-3 py-2.5 shadow-[0_1px_3px_rgba(15,118,110,0.06)]"
+      style={color(level)}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs tabular-nums">
+        <span className="inline-flex items-center gap-1.5 font-semibold">
+          <span className="size-2 animate-pulse rounded-full bg-(--c)" aria-hidden="true" />
+          {SERVER[server]}
+        </span>
+        <span className="text-muted-foreground text-[11.5px]">
+          Session <strong className="text-(--brand) font-semibold">{paise(session)}</strong> · {paise(total)} / ₹{CREDITS_INR.toLocaleString('en-IN')}
         </span>
       </div>
       <div
@@ -99,17 +110,17 @@ function Credits({ monitor: { server, credits, budgetStopped } }: { monitor: Mon
         aria-valuemin={0}
         aria-valuemax={CREDITS_INR}
         aria-valuenow={total}
-        className="bg-muted relative mt-2 h-2 rounded-full"
+        className="bg-muted relative mt-2 h-1.5 overflow-hidden rounded-full"
       >
-        <div className="h-full rounded-full bg-(--c)" style={{ width: `${Math.min(100, (total / CREDITS_INR) * 100)}%` }} />
+        <div className="h-full rounded-full bg-(--c) transition-all duration-300" style={{ width: `${Math.min(100, (total / CREDITS_INR) * 100)}%` }} />
         <div
           title={`Hard stop at ₹${limit}`}
-          className="bg-foreground absolute -top-0.5 h-3 w-0.5"
+          className="bg-foreground/60 absolute top-0 h-1.5 w-0.5"
           style={{ left: `${(limit / CREDITS_INR) * 100}%` }}
         />
       </div>
       {budgetStopped ? (
-        <p className="mt-2 text-xs text-(--level-bad)">
+        <p className="mt-1.5 text-[11px] font-medium text-(--level-bad)">
           Budget stop: replies are text only from here.
         </p>
       ) : null}
@@ -119,6 +130,13 @@ function Credits({ monitor: { server, credits, budgetStopped } }: { monitor: Mon
 
 // ---- endpoints ----
 
+const EP_ICON: Record<EndpointName, typeof CarIcon> = {
+  conflict_resolution: AlertTriangleIcon,
+  food_ordering: UtensilsIcon,
+  cab_booking: CarIcon,
+  human_handoff: HeadsetIcon,
+}
+
 function Endpoints({ monitor: { fires, counts } }: { monitor: MonitorSnapshot }) {
   // Opening the drawer must not flash what fired before it opened.
   const [before] = useState(() => new Set(fires.map((f) => f.id)))
@@ -126,6 +144,7 @@ function Endpoints({ monitor: { fires, counts } }: { monitor: MonitorSnapshot })
     <ul className="grid grid-cols-2 gap-2">
       {(Object.keys(ENDPOINTS) as EndpointName[]).map((name) => {
         const { label, path, color: c } = ENDPOINTS[name]
+        const Icon = EP_ICON[name]
         const last = fires.find((f) => f.endpoint === name)
         const latest = last !== undefined && last === fires[0]
         return (
@@ -133,20 +152,24 @@ function Endpoints({ monitor: { fires, counts } }: { monitor: MonitorSnapshot })
             key={`${name} ${last?.id ?? ''}`} // a new fire restarts the flash
             style={color(c)}
             className={cn(
-              'bg-card min-w-0 rounded-xl border p-3',
-              latest && 'border-(--c)',
+              'bg-card relative min-w-0 overflow-hidden rounded-xl border border-t-2 border-t-(--c) px-3 py-2.5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all',
+              latest && 'border-(--c) ring-1 ring-(--c)/25',
               last && !before.has(last.id) && 'animate-[endpoint-fire_1.6s_ease-out] motion-reduce:animate-none',
             )}
           >
-            <p className="flex items-center gap-2 font-medium">
-              <span className={cn('bg-border size-2.5 shrink-0 rounded-full', latest && 'bg-(--c)')} />
-              {label}
-            </p>
-            <p className="text-muted-foreground mt-0.5 font-mono text-[0.6875rem] break-words">{path}</p>
-            <p className="text-muted-foreground mt-1 text-xs">
-              {counts[name] ?? 0} {counts[name] === 1 ? 'call' : 'calls'}
-              {last ? ` · ${clock(last.ts)}` : ''}
-            </p>
+            <div className="flex items-center justify-between gap-1.5">
+              <p className="flex min-w-0 items-center gap-2 text-[12.5px] font-semibold">
+                <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-(--c)/12 text-(--c)">
+                  <Icon className="size-3.5" aria-hidden="true" />
+                </span>
+                <span className="truncate">{label}</span>
+              </p>
+              <span className={cn('bg-muted text-muted-foreground shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums', (counts[name] ?? 0) > 0 && 'bg-(--c)/15 text-(--c)')}>
+                {counts[name] ?? 0}
+              </span>
+            </div>
+            <p className="text-muted-foreground mt-1.5 truncate font-mono text-[10px]" title={path}>{path}</p>
+            {last ? <p className="text-muted-foreground mt-0.5 text-[10px] tabular-nums">Last {clock(last.ts)}</p> : null}
           </li>
         )
       })}
@@ -286,7 +309,13 @@ function StageTimings({ timings }: { timings: MonitorSnapshot['timings'] }) {
   )
 }
 
-const DECIDERS = { groq: 'Groq', stub: 'Keyword rules', tap: 'Button tap, no Groq call' }
+const DECIDERS: Record<string, string> = {
+  groq: 'Groq',
+  groq_fallback: 'Groq fallback',
+  local_engine: 'Local engine (₹0.00)',
+  stub: 'Keyword rules',
+  tap: 'Button tap (no LLM)',
+}
 
 function Decision({ monitor: { decision } }: { monitor: MonitorSnapshot }) {
   if (!decision) return <Panel title="Decision" note="No decision yet" />

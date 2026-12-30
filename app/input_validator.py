@@ -59,7 +59,8 @@ _SIDE_CONVO_RE = re.compile(
     r"mummy|papa|bhai\s+ruk|dost|ek\s+minute\s+ruk|chai\s+bana|"
     r"band\s+karo\s+(?:tv|fan|ac)|darwaza\s+khol|paani\s+la|khana\s+lagao|"
     r"sir\s+iske\s+pass|iske\s+pass\s+bank|saal\s+ka\s+nahi|"
-    r"ganda\s+ke\s+liye|kya\s+bol\s+rah[ai]\s+hai|shut\s+up|turn\s+off\s+the\s+tv)\b",
+    r"ganda\s+ke\s+liye|kya\s+bol\s+rah[ai]\s+hai|shut\s+up|turn\s+off\s+the\s+tv|"
+    r"gala\s+saaf)\b",
     re.I,
 )
 
@@ -83,6 +84,7 @@ _SHORT_VALID_RE = re.compile(
     r"haan|han|haa|ha|haanji|ji|nahi|nahin|theek\s+hai|thik\s+hai|abhi|kal|aaj|parso|"
     r"book\s+it|confirm|cancel|proceed|go\s+ahead|auto|mini|sedan|suv|veg|non[\s-]?veg|"
     r"mild|medium|hot|spice|spicy|today|tomorrow|none|nothing|any|anything|kar\s+do|rehne\s+do|"
+    r"keep|next|whatever|pass|chhodo|chodo|skep|skit|scip|"
     r"one|two|three|four|five|six|ek|do|teen|char|paanch|single|solo|alone|\d{1,2})\W*$",
     re.I,
 )
@@ -95,13 +97,14 @@ _FAREWELL_RE = re.compile(
 )
 
 _CORRECTION_RE = re.compile(
-    r"\b(?:actually|instead|change|make\s+it|update|switch|wrong|not\s+that|correction|sorry\s+i\s+mean)\b",
+    r"\b(?:actually|instead|change|make\s+it|update|switch|wrong|not\s+that|correction|sorry\s+i\s+mean|"
+    r"i\s+(?:say|said|meant|told\s+you)|not\s+\d+|nahi\s+\d+|bola\s+tha|heard\s+me\s+wrong)\b",
     re.I,
 )
 
 _NEW_INTENT_RE = re.compile(
     r"\b(?:book\s+(?:a\s+)?(?:cab|ride|taxi)|order\s+food|hungry|bhook|track\s+(?:my\s+)?order|"
-    r"where\s+is\s+my|complaint|refund|human|agent|customer\s+support|real\s+person|"
+    r"where\s+is\s+my|complaint|refund|human|agent|customer\s+(?:support|care)|real\s+person|"
     r"help\s+me|support)\b",
     re.I,
 )

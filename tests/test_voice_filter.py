@@ -254,3 +254,111 @@ def test_validator_latency_under_1ms_p95():
     p95 = sorted(times_ms)[int(0.95 * len(times_ms))]
     print(f"\n[VALIDATOR LATENCY] n={len(times_ms)} p50={p50:.3f}ms p95={p95:.3f}ms")
     assert p95 < 1.0
+
+
+@pytest.mark.parametrize("phrase,exp_pax,exp_bags", [
+    ("to people to back", 2, 2),
+    ("two people to bag", 2, 2),
+    ("to bed two people", 2, 2),
+    ("too people too bags", 2, 2),
+    ("2 people to beg", 2, 2),
+])
+def test_stt_homophones_for_passengers_and_bags(phrase, exp_pax, exp_bags):
+    from app.local_engine.entities import EntityExtractor
+    ent = EntityExtractor().extract(phrase, ask_key="passengers")
+    assert ent.passengers == exp_pax, f"{phrase!r} -> {ent}"
+    assert ent.luggage == exp_bags, f"{phrase!r} -> {ent}"
+
+
+def test_bare_to_during_luggage_question_means_two():
+    from app.local_engine.entities import EntityExtractor
+    ent = EntityExtractor().extract("to", ask_key="luggage")
+    assert ent.luggage == 2
+
+
+# ---- 9. Natural Skip & Optional-Question Declines ----
+
+@pytest.mark.parametrize("phrase", [
+    "skip",
+    "skip this",
+    "skip that",
+    "skip please",
+    "skip karo",
+    "skip kar do",
+    "skip this question",
+    "keep",
+    "skep",
+    "skit",
+    "scip",
+    "no budget",
+    "no preference",
+    "no limit",
+    "no idea",
+    "none",
+    "nothing",
+    "any",
+    "anything",
+    "anything is fine",
+    "whatever",
+    "doesn't matter",
+    "don't have a budget",
+    "koi budget nahi",
+    "budget nahi hai",
+    "kuch bhi",
+    "koi bhi chalega",
+    "chhodo",
+    "next",
+    "aage badho",
+    "कुछ भी",
+    "कोई बजट नहीं",
+    "keep no budget",
+    "skip no budget",
+    "no budget skip",
+    "skip budget",
+    "no budget please",
+    "skip it please",
+    "i have no budget",
+    "no i have no budget",
+    "no budget at all",
+    "nothing in mind",
+    "not in mind",
+])
+def test_natural_skip_phrases_on_budget_question(phrase):
+    from app.local_engine.intent import IntentDetector
+    res = IntentDetector().detect(
+        phrase,
+        current_intent="cab_booking",
+        stage="collecting",
+        ask_key="budget_inr",
+    )
+    assert res.intent == "reject", f"{phrase!r} -> {res}"
+    val = input_validator.validate_transcript(
+        phrase,
+        intent="cab_booking",
+        stage="collecting",
+        ask_key="budget_inr",
+    )
+    assert val.isRelevant is True
+    assert val.shouldUpdateState is True
+    assert val.shouldGenerateResponse is True
+
+
+def test_keep_it_during_offer_remains_accept():
+    from app.local_engine.intent import IntentDetector
+    res = IntentDetector().detect(
+        "keep it",
+        current_intent="cab_booking",
+        stage="offering",
+        ask_key=None,
+    )
+    assert res.intent == "accept"
+
+
+def test_budget_number_and_vehicle_choice_not_misread_as_skip():
+    from app.local_engine.intent import IntentDetector
+    det = IntentDetector()
+    r_num = det.detect("under 5000, no preference", current_intent="cab_booking", stage="collecting", ask_key="budget_inr")
+    assert r_num.intent != "reject"
+    r_car = det.detect("I want a sedan, no budget", current_intent="cab_booking", stage="collecting", ask_key="budget_inr")
+    assert r_car.intent != "reject"
+

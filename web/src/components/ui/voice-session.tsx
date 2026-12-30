@@ -3135,7 +3135,7 @@ export function VoiceSession({ state, segments, inputLevel, outputLevel, visual 
             </button>
             <div className={cn("flex flex-col items-center gap-1 text-center", !compact && "min-h-10")}>
               <span className={cn("text-[0.875rem]/[1.25rem] tracking-[-0.003em] font-medium", state === "error" ? "text-(color:--chatcn-fg)" : "text-(color:--chatcn-fg-muted)")}>
-                {state === "thinking" ? (<ShimmerText>Thinking</ShimmerText>) : state === "ended" && elapsed !== undefined ? (`Call ended · ${formatElapsed(elapsed).replace(" ", NBSP)}`) : state === "connecting" || state === "reconnecting" ? (`${label}…`) : (label)}
+                {state === "thinking" ? (<ShimmerText>{label}</ShimmerText>) : state === "ended" && elapsed !== undefined ? (`Call ended · ${formatElapsed(elapsed).replace(" ", NBSP)}`) : state === "connecting" || state === "reconnecting" ? (`${label}…`) : (label)}
               </span>
               {!compact || state === "error" || state === "muted" ? (<span className="text-[0.75rem]/[1rem] text-(color:--chatcn-fg-subtle) max-w-72 text-pretty">
                 {state === "error"

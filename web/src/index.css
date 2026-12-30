@@ -6,170 +6,436 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-    --font-heading: var(--font-sans);
-    --font-sans: 'Geist Variable', sans-serif;
-    --color-sidebar-ring: var(--sidebar-ring);
-    --color-sidebar-border: var(--sidebar-border);
-    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-    --color-sidebar-accent: var(--sidebar-accent);
-    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-    --color-sidebar-primary: var(--sidebar-primary);
-    --color-sidebar-foreground: var(--sidebar-foreground);
-    --color-sidebar: var(--sidebar);
-    --color-chart-5: var(--chart-5);
-    --color-chart-4: var(--chart-4);
-    --color-chart-3: var(--chart-3);
-    --color-chart-2: var(--chart-2);
-    --color-chart-1: var(--chart-1);
-    --color-ring: var(--ring);
-    --color-input: var(--input);
-    --color-border: var(--border);
-    --color-destructive: var(--destructive);
-    --color-accent-foreground: var(--accent-foreground);
-    --color-accent: var(--accent);
-    --color-muted-foreground: var(--muted-foreground);
-    --color-muted: var(--muted);
-    --color-secondary-foreground: var(--secondary-foreground);
-    --color-secondary: var(--secondary);
-    --color-primary-foreground: var(--primary-foreground);
-    --color-primary: var(--primary);
-    --color-popover-foreground: var(--popover-foreground);
-    --color-popover: var(--popover);
-    --color-card-foreground: var(--card-foreground);
-    --color-card: var(--card);
-    --color-foreground: var(--foreground);
-    --color-background: var(--background);
-    --radius-sm: calc(var(--radius) * 0.6);
-    --radius-md: calc(var(--radius) * 0.8);
-    --radius-lg: var(--radius);
-    --radius-xl: calc(var(--radius) * 1.4);
-    --radius-2xl: calc(var(--radius) * 1.8);
-    --radius-3xl: calc(var(--radius) * 2.2);
-    --radius-4xl: calc(var(--radius) * 2.6);
+  --font-heading: var(--font-sans);
+  --font-sans: 'Geist Variable', sans-serif;
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
 }
 
 :root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --radius: 0.625rem;
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
 
-    /* The internals column: one colour per endpoint, stage and level. */
-    --ep-conflict: #c2410c;
-    --ep-food: #15803d;
-    --ep-cab: #1d4ed8;
-    --ep-human: #7c3aed;
-    --stage-stt: #257de0;
-    --stage-groq: #e2621f;
-    --stage-chat: #00976f;
-    --stage-tts: #c98a00;
-    --level-ok: #15803d;
-    --level-warn: #b45309;
-    --level-bad: #c42b2c;
+  /* The internals column: one colour per endpoint, stage and level. */
+  --ep-conflict: #c2410c;
+  --ep-food: #15803d;
+  --ep-cab: #1d4ed8;
+  --ep-human: #7c3aed;
+  --stage-stt: #257de0;
+  --stage-groq: #e2621f;
+  --stage-chat: #00976f;
+  --stage-tts: #c98a00;
+  --level-ok: #15803d;
+  --level-warn: #b45309;
+  --level-bad: #c42b2c;
 }
 
 .dark {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.556 0 0);
 
-    --ep-conflict: #fb923c;
-    --ep-food: #4ade80;
-    --ep-cab: #7ba7ff;
-    --ep-human: #b79bff;
-    --stage-stt: #5aa2f0;
-    --stage-groq: #f58a55;
-    --stage-chat: #2cc79c;
-    --stage-tts: #f0b93a;
-    --level-ok: #4ade80;
-    --level-warn: #fbbf24;
-    --level-bad: #f87171;
+  --ep-conflict: #fb923c;
+  --ep-food: #4ade80;
+  --ep-cab: #7ba7ff;
+  --ep-human: #b79bff;
+  --stage-stt: #5aa2f0;
+  --stage-groq: #f58a55;
+  --stage-chat: #2cc79c;
+  --stage-tts: #f0b93a;
+  --level-ok: #4ade80;
+  --level-warn: #fbbf24;
+  --level-bad: #f87171;
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
-    }
+  }
+
   body {
     @apply bg-background text-foreground;
-    }
+  }
+
   html {
     @apply font-sans;
-    }
+  }
 }
 
-/* The accent colour is in src/brand.ts. The orb draws in its own text colour. */
-[data-slot="voice-orb"] {
-  color: var(--brand);
+/* Flagship ambient mesh backdrop for the outer workspace. */
+.app-shell {
+  background-color: #f4f7f8;
+  background-image:
+    radial-gradient(900px 420px at 8% -5%, color-mix(in srgb, var(--brand) 14%, transparent), transparent 60%),
+    radial-gradient(760px 400px at 92% 105%, rgba(37, 99, 235, 0.08), transparent 60%);
+}
+
+.dark .app-shell {
+  background-color: #090d11;
+  background-image:
+    radial-gradient(900px 420px at 8% -5%, color-mix(in srgb, var(--brand) 16%, transparent), transparent 60%),
+    radial-gradient(760px 400px at 92% 105%, rgba(37, 99, 235, 0.12), transparent 60%);
+}
+
+/* On desktop, hide redundant inner title since the top navbar already shows brand + live status. */
+[data-wide="true"] [data-slot="voice-session"]>header>div:first-child {
+  visibility: hidden;
+  width: 0;
+  overflow: hidden;
+}
+
+[data-wide="true"] [data-slot="voice-session"]>header {
+  justify-content: flex-end;
+  padding-top: 0.9rem;
+  padding-bottom: 0;
+  border-bottom: 0 !important;
+}
+
+/* Reserve clean hero space for the live 3D WebGL robot mounted in workspace.tsx (no blue sphere/icon). */
+[data-slot="voice-orb"],
+[data-slot="audio-visualizer"] {
+  position: relative !important;
+  display: block !important;
+  width: 176px !important;
+  height: 176px !important;
+  margin-top: 4px !important;
+  margin-bottom: 22px !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+/* During an active/ended call (compact layout), keep clean clearance below scaled robot. */
+[data-slot="voice-session"][data-compact="true"] [data-slot="voice-orb"],
+[data-slot="voice-session"][data-compact="true"] [data-slot="audio-visualizer"],
+[data-slot="voice-session"] [data-slot="voice-orb"][style*="72px"] {
+  height: 136px !important;
+  width: 136px !important;
+  margin-bottom: 16px !important;
+}
+
+[data-slot="voice-orb"]::before,
+[data-slot="voice-orb"]::after,
+[data-slot="audio-visualizer"]::before,
+[data-slot="audio-visualizer"]::after {
+  content: none !important;
+  display: none !important;
+}
+
+[data-slot="voice-orb"][data-voice-state="listening"]::before,
+[data-slot="audio-visualizer"][data-visualizer-state="listening"]::before {
+  border-color: #2dd4bf;
+  box-shadow:
+    0 0 0 4px rgba(45, 212, 191, 0.28),
+    0 18px 46px -6px rgba(20, 184, 166, 0.58);
+  animation: ai-bot-listen 1.2s ease-in-out infinite;
+}
+
+[data-slot="voice-orb"][data-voice-state="listening"]::after,
+[data-slot="audio-visualizer"][data-visualizer-state="listening"]::after {
+  background: conic-gradient(from 0deg, rgba(45, 212, 191, 0.5), rgba(14, 165, 233, 0.2), rgba(45, 212, 191, 0.5));
+  animation: ai-ring-spin 2.2s linear infinite;
+  opacity: 0.7;
+}
+
+[data-slot="voice-orb"][data-voice-state="thinking"]::before,
+[data-slot="audio-visualizer"][data-visualizer-state="thinking"]::before {
+  animation: ai-bot-think 1.6s ease-in-out infinite;
+}
+
+[data-slot="voice-orb"][data-voice-state="thinking"]::after,
+[data-slot="audio-visualizer"][data-visualizer-state="thinking"]::after {
+  background: conic-gradient(from 0deg, #14b8a6, #0284c7, #6366f1, #2dd4bf, #14b8a6);
+  animation: ai-ring-spin 1.6s linear infinite;
+  opacity: 0.85;
+}
+
+[data-slot="voice-orb"][data-voice-state="speaking"]::before,
+[data-slot="audio-visualizer"][data-visualizer-state="speaking"]::before {
+  border-color: #14b8a6;
+  box-shadow:
+    0 0 0 6px rgba(20, 184, 166, 0.22),
+    0 20px 52px -4px rgba(13, 148, 136, 0.65);
+  animation: ai-bot-speak 0.7s ease-in-out infinite;
+}
+
+[data-slot="audio-visualizer"][data-visualizer-state="speaking"]::after {
+  background: radial-gradient(circle, rgba(45, 212, 191, 0.48) 0%, rgba(14, 165, 233, 0.16) 58%, transparent 76%);
+  animation: ai-halo-speak 0.7s ease-in-out infinite;
+}
+
+[data-slot="audio-visualizer"][data-visualizer-state="muted"]::before {
+  filter: grayscale(0.8) opacity(0.68);
+  animation: none;
+}
+
+[data-slot="audio-visualizer"][data-visualizer-state="muted"]::after {
+  opacity: 0.2;
+  animation: none;
+}
+
+@keyframes ai-bot-float {
+
+  0%,
+  100% {
+    transform: translateY(0px) rotate(0deg) scale(1);
+  }
+
+  50% {
+    transform: translateY(-7px) rotate(1.2deg) scale(1.02);
+  }
+}
+
+@keyframes ai-bot-listen {
+
+  0%,
+  100% {
+    transform: translateY(-2px) rotate(-1.5deg) scale(1.02);
+  }
+
+  50% {
+    transform: translateY(-5px) rotate(1.5deg) scale(1.06);
+  }
+}
+
+@keyframes ai-bot-think {
+
+  0%,
+  100% {
+    transform: translateY(0px) scale(0.99);
+  }
+
+  50% {
+    transform: translateY(-5px) scale(1.03);
+  }
+}
+
+@keyframes ai-bot-speak {
+
+  0%,
+  100% {
+    transform: translateY(0px) scale(1.01, 0.99);
+  }
+
+  50% {
+    transform: translateY(-6px) scale(1.06, 1.05);
+  }
+}
+
+@keyframes ai-halo-pulse {
+
+  0%,
+  100% {
+    transform: scale(0.94);
+    opacity: 0.65;
+  }
+
+  50% {
+    transform: scale(1.1);
+    opacity: 1;
+  }
+}
+
+@keyframes ai-halo-speak {
+
+  0%,
+  100% {
+    transform: scale(0.98);
+    opacity: 0.75;
+  }
+
+  50% {
+    transform: scale(1.18);
+    opacity: 1;
+  }
+}
+
+@keyframes ai-ring-spin {
+  0% {
+    transform: rotate(0deg) scale(1.02);
+  }
+
+  100% {
+    transform: rotate(360deg) scale(1.02);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  [data-slot="audio-visualizer"]::before,
+  [data-slot="audio-visualizer"]::after {
+    animation: none !important;
+  }
+}
+
+/* Give the main voice session a subtle ambient radial hero aura (no harsh wireframe feel). */
+[data-slot="voice-session"] {
+  background-image:
+    radial-gradient(620px 280px at 50% 20%, color-mix(in srgb, var(--brand) 11%, transparent), transparent 72%);
+}
+
+[data-slot="voice-session"]>* {
+  border-color: color-mix(in srgb, var(--border) 50%, transparent) !important;
+}
+
+/* Crisp primary CTA gradient & elevation. */
+[data-slot="voice-session"] button[aria-label="Start talking"],
+[data-slot="voice-session"] button[data-action="start"],
+[data-slot="voice-session"] button:has(svg.lucide-mic) {
+  background-image: linear-gradient(135deg, var(--brand), #0d9488);
+  box-shadow: 0 6px 18px -4px color-mix(in srgb, var(--brand) 55%, transparent);
+  transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease;
+}
+
+[data-slot="voice-session"] button[aria-label="Start talking"]:hover,
+[data-slot="voice-session"] button[data-action="start"]:hover,
+[data-slot="voice-session"] button:has(svg.lucide-mic):hover {
+  transform: translateY(-1px);
+  filter: brightness(1.05);
+  box-shadow: 0 10px 22px -4px color-mix(in srgb, var(--brand) 60%, transparent);
+}
+
+/* Refined thin scrollbars for monitor & transcript panes. */
+.chatcn-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.chatcn-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.chatcn-scroll::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--foreground) 14%, transparent);
+  border-radius: 999px;
+}
+
+.chatcn-scroll::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--foreground) 24%, transparent);
 }
 
 /* Used by components/ui/voice-session.tsx, which never declares them. */
 @keyframes chatcn-caret-blink {
-  0%, 50% { opacity: 1; }
-  50.01%, 100% { opacity: 0; }
+
+  0%,
+  50% {
+    opacity: 1;
+  }
+
+  50.01%,
+  100% {
+    opacity: 0;
+  }
 }
+
 @keyframes chatcn-swap {
-  from { opacity: 0; scale: 0.8; }
+  from {
+    opacity: 0;
+    scale: 0.8;
+  }
 }
 
 /* An endpoint card when its endpoint fires. `--c` is the endpoint's colour. */
 @keyframes endpoint-fire {
-  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--c) 55%, transparent); }
-  100% { box-shadow: 0 0 0 14px transparent; }
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--c) 55%, transparent);
+  }
+
+  100% {
+    box-shadow: 0 0 0 14px transparent;
+  }
 }

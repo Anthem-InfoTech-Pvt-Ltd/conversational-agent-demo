@@ -1,10 +1,38 @@
 import { HandIcon } from 'lucide-react'
 import { BRAND } from '@/brand'
+import { BookingConfirmationCard, type ConfirmedBooking } from '@/components/booking-confirmation-card'
 import { CustomerPanel, panelIsBusy } from '@/components/customer-panel'
 import { VoiceSession } from '@/components/ui/voice-session'
 import { cn } from '@/lib/utils'
 import type { Call, CallSnapshot } from '@/lib/call'
 import type { MonitorSnapshot } from '@/lib/monitor'
+
+function latestConfirmedCab(monitor: MonitorSnapshot): ConfirmedBooking | null {
+  const hit = monitor.fires.find((f) => {
+    if (f.endpoint !== 'cab_booking' || f.status !== 'ok' || !f.response) return false
+    const r = f.response as Record<string, unknown>
+    return typeof r.ride_id === 'string' && r.ride_id.startsWith('CAB-') && r.status !== 'no_driver_available'
+  })
+  if (!hit || !hit.response) return null
+  const r = hit.response as Record<string, unknown>
+  const req = (hit.request ?? {}) as Record<string, unknown>
+  const rawVehicle = String(r.vehicle ?? '')
+  const [modelPart, platePart] = rawVehicle.split(',').map((s) => s.trim())
+  return {
+    rideId: String(r.ride_id),
+    pickup: String(r.pickup ?? req.pickup ?? ''),
+    drop: String(r.drop ?? req.drop ?? ''),
+    time: String(r.time ?? req.time ?? 'now'),
+    vehicleModel: modelPart || 'Cab',
+    plate: platePart || undefined,
+    driver: r.driver ? String(r.driver) : undefined,
+    passengers: typeof req.passengers === 'number' ? req.passengers : undefined,
+    luggage: typeof req.luggage === 'number' ? req.luggage : undefined,
+    paymentMethod: String(r.payment ?? req.payment ?? 'cash'),
+    fareInr: Number(r.fare_inr ?? 0),
+    status: String(r.status ?? 'confirmed'),
+  }
+}
 
 const control =
   'chatcn-focus inline-flex h-9 shrink-0 touch-none items-center gap-1.5 rounded-full px-3 text-sm font-medium select-none disabled:opacity-50'
@@ -24,6 +52,7 @@ export function CallWindow({
   className?: string
 }) {
   const { handsFree, holding, busy, muted } = agent
+  const confirmedCab = latestConfirmedCab(monitor)
   return (
     <VoiceSession
       title={BRAND.name}
@@ -47,8 +76,19 @@ export function CallWindow({
       onSendText={call.sendText}
       inCall={agent.inCall}
       actions={actions}
-      compact={panelIsBusy(agent)}
-      panel={<CustomerPanel agent={agent} monitor={monitor} onTap={call.tap} onResume={call.resume} onPlayDemo={call.playDemo} onStopReplay={call.stopReplay} />}
+      compact={panelIsBusy(agent) || confirmedCab !== null}
+      panel={
+        <>
+          {confirmedCab ? (
+            <BookingConfirmationCard
+              booking={confirmedCab}
+              onTrackRide={(id) => call.sendText(`Check status of ${id}`)}
+              onGetSupport={(id) => call.sendText(`I need help with booking ${id}`)}
+            />
+          ) : null}
+          <CustomerPanel agent={agent} monitor={monitor} onTap={call.tap} onResume={call.resume} onPlayDemo={call.playDemo} onStopReplay={call.stopReplay} />
+        </>
+      }
       controls={{
         children: (
           <>
