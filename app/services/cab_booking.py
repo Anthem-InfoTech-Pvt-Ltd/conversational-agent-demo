@@ -203,11 +203,13 @@ class CabBooking(MockService):
             fare_inr=fare,
             rate_per_km=per_km_rate,
             min_fare=min_fare,
+            currency=cur_code,
         )
         if not sane:
             return {"pickup": pickup, "drop": drop, "time": text_of(slots.get("time")) or "now",
                     "vehicle": kind, "model": rate["model"], "distance_km": km,
-                    "fare_inr": 0, "fare_invalid": True, "fare_error": sanity_reason,
+                    "fare_inr": 0, "currency": cur_code, "currency_symbol": cur_sym,
+                    "fare_invalid": True, "fare_error": sanity_reason,
                     "fare_breakdown": breakdown}
         return {"pickup": pickup, "drop": drop, "time": text_of(slots.get("time")) or "now",
                 "vehicle": kind, "model": rate["model"], "distance_km": km,

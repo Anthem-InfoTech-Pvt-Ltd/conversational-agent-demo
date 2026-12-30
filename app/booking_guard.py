@@ -315,16 +315,20 @@ def validate_fare_sanity(
     min_fare: float | Decimal = 0,
     max_distance_km: float | None = None,
     max_fare_inr: Decimal | None = None,
+    currency: str = "INR",
 ) -> tuple[bool, str | None]:
     """Validate fare & distance against configurable sanity bounds.
 
     Catches geocoding mistakes (e.g. 'Two People' -> Sierra Leone 9,657.8 km -> ₹304,347)
     and unit-conversion bugs (metres as km, paise as rupees, duplicate multiplication).
     """
+    is_usd = (currency or "INR").upper() == "USD"
     dist = Decimal(str(distance_km))
     fare = Decimal(str(fare_inr))
     cap_dist = Decimal(str(max_distance_km if max_distance_km is not None else MAX_CAB_DISTANCE_KM))
-    cap_fare = max_fare_inr if max_fare_inr is not None else MAX_CAB_FARE_INR
+    cap_fare = max_fare_inr if max_fare_inr is not None else (Decimal("5000") if is_usd else MAX_CAB_FARE_INR)
+    min_eff = Decimal("0.40") if is_usd else MIN_EFFECTIVE_RATE_PER_KM
+    max_eff = Decimal("12.00") if is_usd else MAX_EFFECTIVE_RATE_PER_KM
 
     if dist <= 0:
         return False, "distance_non_positive"
@@ -339,9 +343,9 @@ def validate_fare_sanity(
     # Check effective rate per km only on trips >= 10 km so base fare doesn't distort short rides.
     if dist >= Decimal("10"):
         eff_rate = fare / dist
-        if eff_rate > MAX_EFFECTIVE_RATE_PER_KM:
+        if eff_rate > max_eff:
             return False, f"effective_rate_too_high:{eff_rate:.2f}/km"
-        if eff_rate < MIN_EFFECTIVE_RATE_PER_KM:
+        if eff_rate < min_eff:
             return False, f"effective_rate_too_low:{eff_rate:.2f}/km"
     if rate_per_km is not None and dist >= Decimal("10"):
         rpk = Decimal(str(rate_per_km))
