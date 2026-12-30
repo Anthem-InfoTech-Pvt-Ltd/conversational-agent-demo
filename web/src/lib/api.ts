@@ -96,6 +96,7 @@ export interface SavedSession {
 
 export interface ServerConfig {
   offline: boolean
+  use_sarvam_voice?: boolean
   /** Whether the server can hold /events open. */
   stream: boolean
   total_inr: number

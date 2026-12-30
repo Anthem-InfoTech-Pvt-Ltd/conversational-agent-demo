@@ -138,6 +138,7 @@ export class Call {
   private abort = new AbortController() // replaced when the call ends, so late answers are dropped
   private mic: Mic | null = null
   private browserStt: BrowserSTT | null = null
+  private useSarvamVoice = true
   private readonly speaker = new Speaker()
   private pollTimer?: number
   private silenceTimer?: number
@@ -200,8 +201,10 @@ export class Call {
     this.update()
     const { signal } = this.abort
 
-    // Zero-cost voice path: use browser Web Speech API (STT + TTS) when available.
-    if (hasBrowserSTT()) {
+    // Paid Sarvam voice path: record mic audio and send to /api/voice (Saaras v4 STT + Bulbul v4 Flash TTS).
+    // Browser STT is only used when Sarvam voice is explicitly disabled.
+    const useSarvamVoice = this.useSarvamVoice
+    if (!useSarvamVoice && hasBrowserSTT()) {
       try {
         const stt = new BrowserSTT({
           lang: 'en-IN',
@@ -249,6 +252,7 @@ export class Call {
       return
     }
     this.mic = mic
+    this.mode = 'voice'
     mic.handsFree = this.handsFree
     this.startedAt = Date.now()
     this.endedAt = undefined
@@ -509,6 +513,7 @@ export class Call {
       if (signal.aborted) return
       try {
         const config = await request<ServerConfig>('/api/config', { signal }, 8000)
+        if (typeof config.use_sarvam_voice === 'boolean') this.useSarvamVoice = config.use_sarvam_voice
         this.phase = this.mic || this.browserStt ? 'live' : 'idle'
         if (config.offline && !this.browserStt) this.notice = NOTICES.offline
         else if (config.total_inr >= config.budget_limit_inr && !this.browserStt) this.stopVoice()
@@ -585,7 +590,7 @@ export class Call {
   private armWaitFiller(signal: AbortSignal) {
     this.clearWaitFiller()
     const wantVoice = (this.phase === 'live' && this.mode === 'voice') || this.speakTyped
-    if (this.replaying || this.voiceOff || !wantVoice || !hasBrowserTTS()) return
+    if (this.replaying || this.voiceOff || !wantVoice || this.useSarvamVoice || !hasBrowserTTS()) return
     const lastAssistant = [...this.segments].reverse().find((s) => s.role === 'assistant')?.text ?? ''
     const isBudgetSearch = /budget|बजट/i.test(lastAssistant)
     const delay = isBudgetSearch ? WAIT_FILLER_BUDGET_DELAY_MS : WAIT_FILLER_DELAY_MS
@@ -715,10 +720,11 @@ export class Call {
         this.update()
       })
       if (!signal.aborted && this.speakingId === id) this.speakingId = null
+      this.armSilence()
       return
     }
     const wantVoice = (this.phase === 'live' && this.mode === 'voice') || this.speakTyped
-    if (!this.replaying && wantVoice && hasBrowserTTS()) {
+    if (!this.replaying && wantVoice && !this.useSarvamVoice && hasBrowserTTS()) {
       this.speakingId = id
       await speakLocal(response.reply, response.language, () => {
         this.activity = 'speaking'
@@ -835,11 +841,11 @@ export class Call {
       this.silenceCount++
       if (this.silenceCount === 1) {
         this.addSegment({ role: 'assistant', text: 'Are you still there?' })
-        if (hasBrowserTTS()) void speakLocal('Are you still there?', 'en-IN')
+        if (!this.useSarvamVoice && hasBrowserTTS()) void speakLocal('Are you still there?', 'en-IN')
         this.armSilence()
       } else if (this.silenceCount === 2) {
         this.addSegment({ role: 'assistant', text: 'Would you like to continue with your booking?' })
-        if (hasBrowserTTS()) void speakLocal('Would you like to continue with your booking?', 'en-IN')
+        if (!this.useSarvamVoice && hasBrowserTTS()) void speakLocal('Would you like to continue with your booking?', 'en-IN')
         this.armSilence()
       } else {
         this.addSegment({ role: 'assistant', text: 'Ending the call due to inactivity. Nothing has been booked or cancelled.' })

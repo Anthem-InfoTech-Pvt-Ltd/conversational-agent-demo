@@ -39,6 +39,8 @@ SARVAM_TTS_MODEL = "bulbul:v4-flash"
 SESSION_SECRET = os.environ.get("SESSION_SECRET", "").strip() or secrets.token_hex(32)
 
 OFFLINE = is_offline(os.environ.get("OFFLINE", ""), SARVAM_API_KEY)
+# Paid Sarvam voice pipeline (Saaras v4 STT + Bulbul v4 Flash TTS) for all voice turns.
+USE_SARVAM_VOICE = os.environ.get("USE_SARVAM_VOICE", "1").strip().lower() in {"1", "true", "yes", "on"}
 # Zero-cost local conversational intelligence engine (enabled by default).
 USE_LOCAL_ENGINE = os.environ.get("USE_LOCAL_ENGINE", "1").strip().lower() in {"1", "true", "yes", "on"}
 # External LLM calls (Groq / Sarvam Chat) are disabled by default to guarantee zero LLM cost.

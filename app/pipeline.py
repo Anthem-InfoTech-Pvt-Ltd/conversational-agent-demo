@@ -1098,8 +1098,8 @@ async def _carry_out(session_id: str, session: Session, turn: Turn, result: Step
     chat_ms = chat_ms if live or chat_live else None
 
     audio, tts_ms = None, None
-    # Keep text/local turns 100% free unless voice STT was actually used (stt_ms is not None).
-    if speak and reply and (stt_ms is not None or not free_turn):
+    # Use Sarvam TTS for all spoken replies when USE_SARVAM_VOICE is enabled (text-only turns send speak=False).
+    if speak and reply and (stt_ms is not None or not free_turn or config.USE_SARVAM_VOICE):
         t0 = time.perf_counter()
         audio, _ = await _sarvam(turn, None, sarvam.tts, reply, language)
         tts_ms = int((time.perf_counter() - t0) * 1000) if audio else None

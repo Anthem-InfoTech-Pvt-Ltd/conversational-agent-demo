@@ -113,6 +113,7 @@ async def speech_transcribe(
 @app.get("/api/config")
 async def get_config() -> dict:
     return {"offline": config.OFFLINE, "groq": bool(config.GROQ_API_KEY),
+            "use_sarvam_voice": config.USE_SARVAM_VOICE,
             # Serverless functions can't hold a stream open for long, so the page polls instead.
             "stream": not config.ON_VERCEL,
             "languages": {code: lang.name(code) for code in lang.LANGUAGES},
