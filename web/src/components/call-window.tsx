@@ -1,6 +1,7 @@
 import { HandIcon } from 'lucide-react'
 import { BRAND } from '@/brand'
 import { BookingConfirmationCard, type ConfirmedBooking } from '@/components/booking-confirmation-card'
+import { AICompanion } from '@/components/companion/ai-companion'
 import { CustomerPanel, panelIsBusy } from '@/components/customer-panel'
 import { VoiceSession } from '@/components/ui/voice-session'
 import { cn } from '@/lib/utils'
@@ -54,6 +55,30 @@ export function CallWindow({
 }) {
   const { handsFree, holding, busy, muted } = agent
   const confirmedCab = latestConfirmedCab(monitor)
+  const isCompact = panelIsBusy(agent) || confirmedCab !== null
+  const robotAvatar = (
+    <AICompanion
+      voiceState={agent.state}
+      variant="inline"
+      size="avatar"
+      showBubble={false}
+      onClick={() => {
+        if (!agent.inCall) void call.start()
+      }}
+    />
+  )
+  const robotStage = (
+    <AICompanion
+      voiceState={agent.state}
+      variant="inline"
+      size={isCompact ? 'stage-compact' : 'stage'}
+      showBubble={false}
+      onClick={() => {
+        if (agent.state === 'speaking') call.interrupt()
+        else if (!agent.inCall) void call.start()
+      }}
+    />
+  )
   return (
     <VoiceSession
       title={BRAND.name}
@@ -77,7 +102,9 @@ export function CallWindow({
       onSendText={call.sendText}
       inCall={agent.inCall}
       actions={actions}
-      compact={panelIsBusy(agent) || confirmedCab !== null}
+      compact={isCompact}
+      headerAvatar={agent.mode === 'text' ? robotAvatar : undefined}
+      stageVisual={agent.mode === 'voice' ? robotStage : undefined}
       panel={
         <>
           {confirmedCab ? (

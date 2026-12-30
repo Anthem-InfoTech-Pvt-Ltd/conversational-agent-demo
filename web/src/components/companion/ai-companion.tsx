@@ -21,6 +21,7 @@ function webglSupported(): boolean {
 export function AICompanion({
   voiceState = 'idle',
   variant = 'floating',
+  size = 'stage',
   showBubble = true,
   onClick,
   className,
@@ -28,6 +29,8 @@ export function AICompanion({
   voiceState?: VoiceSessionState
   /** 'floating' = bottom-right corner companion; 'inline' = centered hero companion inside chat window */
   variant?: 'floating' | 'inline'
+  /** Size preset when variant='inline' ('avatar' = 48x48 header, 'stage' = 148-172px voice stage, 'stage-compact' = 96-108px). */
+  size?: 'avatar' | 'stage' | 'stage-compact'
   showBubble?: boolean
   onClick?: () => void
   className?: string
@@ -155,8 +158,14 @@ export function AICompanion({
         onPointerLeave={() => setHovered(false)}
         aria-label={`AI companion (${mood.toLowerCase()}) — click to interact`}
         className={cn(
-          'relative cursor-pointer border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 focus-visible:rounded-2xl',
-          variant === 'floating' ? 'h-[98px] w-[98px] sm:h-[142px] sm:w-[142px]' : 'h-[168px] w-[168px]',
+          'relative cursor-pointer border-0 bg-transparent p-0 outline-none transition-[width,height] duration-300 ease-out focus-visible:rounded-2xl focus-visible:ring-2 focus-visible:ring-teal-500/60',
+          variant === 'floating'
+            ? 'h-[98px] w-[98px] sm:h-[142px] sm:w-[142px]'
+            : size === 'avatar'
+              ? 'h-12 w-12'
+              : size === 'stage-compact'
+                ? 'h-[96px] w-[96px] sm:h-[108px] sm:w-[108px]'
+                : 'h-[148px] w-[148px] sm:h-[172px] sm:w-[172px]',
         )}
       >
         {hasWebgl ? (

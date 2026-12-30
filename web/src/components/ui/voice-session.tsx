@@ -92,6 +92,10 @@ export interface VoiceSessionProps extends Omit<React.ComponentProps<"div">, "ti
     inCall?: boolean;
     /** Extra buttons at the end of the header. */
     actions?: React.ReactNode;
+    /** Optional avatar rendered beside the title in text mode (e.g. 48x48 robot). */
+    headerAvatar?: React.ReactNode;
+    /** Optional custom presence rendered above the transcript in voice mode (e.g. 140-180px robot). */
+    stageVisual?: React.ReactNode;
     /** Shown instead of the state's own label. */
     statusLabel?: string;
 }
@@ -3073,7 +3077,7 @@ function VoiceControls({ muted = false, onMutedChange, captions = false, onCapti
       </div>
     </SizeContext.Provider>);
 }
-export function VoiceSession({ state, segments, inputLevel, outputLevel, visual = "orb", mode: modeProp, defaultMode = "voice", onModeChange, onSendText, muted = false, onMutedChange, captions: captionsProp, defaultCaptions = true, onCaptionsChange, onStart, onEnd, onReconnect, onInterrupt, startedAt, endedAt, title = "Assistant", userLabel, errorMessage, controls, placeholder = "Type a message…", panel, compact: compactProp, inCall: inCallProp, actions, statusLabel, className, ...props }: VoiceSessionProps) {
+export function VoiceSession({ state, segments, inputLevel, outputLevel, visual = "orb", mode: modeProp, defaultMode = "voice", onModeChange, onSendText, muted = false, onMutedChange, captions: captionsProp, defaultCaptions = true, onCaptionsChange, onStart, onEnd, onReconnect, onInterrupt, startedAt, endedAt, title = "Assistant", userLabel, errorMessage, controls, placeholder = "Type a message…", panel, compact: compactProp, inCall: inCallProp, actions, headerAvatar, stageVisual, statusLabel, className, ...props }: VoiceSessionProps) {
     const [mode, setMode] = useControllable(modeProp, defaultMode, onModeChange);
     const [captions, setCaptions] = useControllable(captionsProp, defaultCaptions, onCaptionsChange);
     const [draft, setDraft] = React.useState("");
@@ -3107,16 +3111,17 @@ export function VoiceSession({ state, segments, inputLevel, outputLevel, visual 
       </span>
 
       
-      <header className="relative flex h-14 shrink-0 items-center gap-3 ps-4 pe-3">
-        
-        <div aria-hidden="true" className={cn("absolute start-4 top-1/2 grid size-7 -translate-y-1/2 place-items-center", "ease-(--chatcn-ease-out) transition-[opacity,scale] duration-200 motion-reduce:transition-none", textMode ? "scale-100 opacity-100" : "pointer-events-none scale-75 opacity-0")}>
-          {textMode ? (<VoiceOrb size={28} state={orbState(state)} inputLevel={inputLevel} outputLevel={outputLevel} label=""/>) : null}
-        </div>
-        <div className={cn("flex min-w-0 flex-1 flex-col", "ease-(--chatcn-ease-out) transition-[translate] duration-200 motion-reduce:transition-none", textMode ? "translate-x-10 rtl:-translate-x-10" : "translate-x-0")}>
-          <span className={cn("text-[0.875rem]/[1.25rem] tracking-[-0.003em] truncate font-medium", textMode && "pe-10")}>
+      <header className="relative flex min-h-16 shrink-0 items-center gap-3 border-b border-(color:--chatcn-border)/60 ps-4 pe-3 py-2">
+        {textMode ? (
+          <div className={cn("grid shrink-0 place-items-center ease-(--chatcn-ease-out) transition-[opacity,scale] duration-200 motion-reduce:transition-none", headerAvatar ? "size-12" : "size-7")}>
+            {headerAvatar ?? (<VoiceOrb size={28} state={orbState(state)} inputLevel={inputLevel} outputLevel={outputLevel} label=""/>)}
+          </div>
+        ) : null}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="text-[0.875rem]/[1.25rem] tracking-[-0.003em] truncate font-medium">
             {title}
           </span>
-          <span data-slot="voice-session-status" className={cn("text-[0.75rem]/[1rem] truncate tabular-nums", textMode && "pe-10", state === "error" ? "text-(color:--chatcn-red)" : "text-(color:--chatcn-fg-subtle)")}>
+          <span data-slot="voice-session-status" className={cn("text-[0.75rem]/[1rem] truncate tabular-nums", state === "error" ? "text-(color:--chatcn-red)" : "text-(color:--chatcn-fg-subtle)")}>
             {statusLine}
           </span>
         </div>
@@ -3127,12 +3132,16 @@ export function VoiceSession({ state, segments, inputLevel, outputLevel, visual 
       
       <div data-slot="voice-session-stage" className={cn("ease-(--chatcn-ease-out) grid shrink-0 transition-[grid-template-rows,opacity] duration-280 motion-reduce:transition-none", textMode ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100", !textMode && !showTranscript && "flex-1")} inert={textMode || undefined}>
         <div className="flex min-h-0 flex-col items-center justify-center overflow-hidden">
-          <div className={cn("flex flex-col items-center", compact ? "gap-1 pt-1 pb-2" : "gap-3 pt-2 pb-5")}>
-            <button type="button" disabled={!canInterrupt} onClick={onInterrupt} aria-label={canInterrupt ? `Interrupt ${title}` : undefined} tabIndex={canInterrupt ? 0 : -1} className={cn("chatcn-focus grid place-items-center rounded-full outline-offset-4", canInterrupt ? "cursor-pointer" : "cursor-default")}>
-              <span className={cn("grid place-items-center", "ease-(--chatcn-ease-out) transition-[scale,margin] duration-280 motion-reduce:transition-none", compact ? "my-0 scale-100" : showTranscript ? "-my-10 scale-[0.64]" : "scale-100")}>
-                {presence}
-              </span>
-            </button>
+          <div className={cn("flex flex-col items-center", compact ? "gap-1 pt-2 pb-2" : "gap-2 pt-3 pb-4")}>
+            {stageVisual ? (
+              <div className="grid shrink-0 place-items-center">{stageVisual}</div>
+            ) : (
+              <button type="button" disabled={!canInterrupt} onClick={onInterrupt} aria-label={canInterrupt ? `Interrupt ${title}` : undefined} tabIndex={canInterrupt ? 0 : -1} className={cn("chatcn-focus grid place-items-center rounded-full outline-offset-4", canInterrupt ? "cursor-pointer" : "cursor-default")}>
+                <span className={cn("grid place-items-center", "ease-(--chatcn-ease-out) transition-[scale,margin] duration-280 motion-reduce:transition-none", compact ? "my-0 scale-100" : showTranscript ? "-my-10 scale-[0.64]" : "scale-100")}>
+                  {presence}
+                </span>
+              </button>
+            )}
             <div className={cn("flex flex-col items-center gap-1 text-center", !compact && "min-h-10")}>
               <span className={cn("text-[0.875rem]/[1.25rem] tracking-[-0.003em] font-medium", state === "error" ? "text-(color:--chatcn-fg)" : "text-(color:--chatcn-fg-muted)")}>
                 {state === "thinking" ? (<ShimmerText>{label}</ShimmerText>) : state === "ended" && elapsed !== undefined ? (`Call ended · ${formatElapsed(elapsed).replace(" ", NBSP)}`) : state === "connecting" || state === "reconnecting" ? (`${label}…`) : (label)}

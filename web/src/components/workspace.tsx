@@ -6,8 +6,6 @@ import { Dialog } from '@base-ui/react/dialog'
 import { ActivityIcon, LayoutDashboardIcon, MoonIcon, SunIcon, XIcon } from 'lucide-react'
 import { BRAND } from '@/brand'
 import { CallWindow } from '@/components/call-window'
-import { AICompanion } from '@/components/companion/ai-companion'
-import { panelIsBusy } from '@/components/customer-panel'
 import { Internals } from '@/components/internals'
 import { Button } from '@/components/ui/button'
 import { useTheme } from '@/lib/theme'
@@ -105,17 +103,6 @@ export function Workspace() {
       ) : null}
       <div className={cn('flex min-h-0 flex-1 items-stretch justify-center', wide && 'p-5')}>
         <main className={cn('relative min-w-0 flex-1', wide && !presenting && 'max-w-3xl')}>
-          <div className={cn('pointer-events-none absolute inset-x-0 z-20 flex justify-center transition-all duration-300', panelIsBusy(agent) ? 'top-14' : 'top-8')}>
-            <AICompanion
-              voiceState={agent.state}
-              variant="inline"
-              showBubble={false}
-              className={cn('pointer-events-auto transition-transform duration-300', panelIsBusy(agent) && 'origin-center scale-95')}
-              onClick={() => {
-                if (!agent.inCall) void call.start()
-              }}
-            />
-          </div>
           <CallWindow
             call={call}
             agent={agent}
