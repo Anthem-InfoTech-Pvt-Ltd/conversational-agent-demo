@@ -5,6 +5,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
 import { ActivityIcon, LayoutDashboardIcon, MoonIcon, SunIcon, XIcon } from 'lucide-react'
 import { BRAND } from '@/brand'
+import { AICompanion } from '@/components/companion/ai-companion'
 import { CallWindow } from '@/components/call-window'
 import { Internals } from '@/components/internals'
 import { Button } from '@/components/ui/button'
@@ -101,7 +102,7 @@ export function Workspace() {
           {buttons}
         </header>
       ) : null}
-      <div className={cn('flex min-h-0 flex-1 items-stretch justify-center', wide && 'p-5')}>
+      <div className={cn('flex min-h-0 flex-1 items-stretch justify-center gap-6', wide && 'p-5')}>
         <main className={cn('relative min-w-0 flex-1', wide && !presenting && 'max-w-3xl')}>
           <CallWindow
             call={call}
@@ -111,6 +112,23 @@ export function Workspace() {
             className={wide ? 'rounded-3xl border border-border/70 bg-background/95 shadow-[0_2px_6px_rgba(15,23,42,0.04),0_20px_50px_-16px_rgba(15,23,42,0.12)] backdrop-blur-sm' : undefined}
           />
         </main>
+        {wide ? (
+          <aside className="hidden w-[220px] shrink-0 flex-col items-center justify-center gap-2 lg:flex xl:w-[260px] 2xl:w-[300px]">
+            <AICompanion
+              voiceState={agent.state}
+              variant="inline"
+              size="hero"
+              showBubble={false}
+              onClick={() => {
+                if (agent.state === 'speaking') call.interrupt()
+                else if (!agent.inCall) void call.start()
+              }}
+            />
+            <span className="rounded-full border border-border/60 bg-background/80 px-3 py-1 text-xs font-medium text-muted-foreground shadow-sm backdrop-blur-sm">
+              {agent.statusLabel}
+            </span>
+          </aside>
+        ) : null}
       </div>
       <Dialog.Root open={drawerOpen} onOpenChange={setDrawerOpen}>
         <Dialog.Portal>

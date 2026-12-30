@@ -29,8 +29,8 @@ export function AICompanion({
   voiceState?: VoiceSessionState
   /** 'floating' = bottom-right corner companion; 'inline' = centered hero companion inside chat window */
   variant?: 'floating' | 'inline'
-  /** Size preset when variant='inline' ('avatar' = 48x48 header, 'stage' = 148-172px voice stage, 'stage-compact' = 96-108px). */
-  size?: 'avatar' | 'stage' | 'stage-compact'
+  /** Size preset when variant='inline' ('avatar' = 48x48 header, 'stage' = 148-172px voice stage, 'stage-compact' = 96-108px, 'hero' = 240-290px desktop side companion). */
+  size?: 'avatar' | 'stage' | 'stage-compact' | 'hero'
   showBubble?: boolean
   onClick?: () => void
   className?: string
@@ -165,7 +165,9 @@ export function AICompanion({
               ? 'h-12 w-12'
               : size === 'stage-compact'
                 ? 'h-[96px] w-[96px] sm:h-[108px] sm:w-[108px]'
-                : 'h-[148px] w-[148px] sm:h-[172px] sm:w-[172px]',
+                : size === 'hero'
+                  ? 'h-[240px] w-[240px] 2xl:h-[290px] 2xl:w-[290px]'
+                  : 'h-[148px] w-[148px] sm:h-[172px] sm:w-[172px]',
         )}
       >
         {hasWebgl ? (
