@@ -28,7 +28,6 @@ def _geocode_sync(place: str) -> tuple[float, float] | None:
               {"format": "jsonv2", "limit": 1, "q": place.strip()})
     )
     for params in param_list:
-    ):
         try:
             r = httpx.get(
                 "https://nominatim.openstreetmap.org/search",
