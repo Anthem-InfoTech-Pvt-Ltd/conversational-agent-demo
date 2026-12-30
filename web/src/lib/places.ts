@@ -9,7 +9,7 @@ export interface GeoPoint {
 }
 
 const DEFAULT_CENTER: GeoPoint = { lat: 22.5937, lng: 78.9629, label: 'India', found: false }
-const CACHE_PREFIX = 'geo_v4:'
+const CACHE_PREFIX = 'geo_v5:'
 const memoryCache = new Map<string, GeoPoint>()
 
 function normalize(raw: string): string {
@@ -71,8 +71,8 @@ function formatDisplayName(displayName: string | undefined, fallback: string): s
 
 async function geocodePhoton(query: string, signal?: AbortSignal): Promise<GeoPoint | null> {
   try {
-    // Free Photon API (by Komoot) biased toward India so local cities never jump overseas.
-    const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=1&lat=22.5937&lon=78.9629`
+    // Free Photon API (by Komoot) global fuzzy search for typos.
+    const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=1`
     const res = await fetch(url, { signal, headers: { Accept: 'application/json' } })
     if (!res.ok) return null
     const data = (await res.json()) as {
@@ -104,36 +104,40 @@ export async function geocodePlace(raw: string, signal?: AbortSignal): Promise<G
   const cached = readCache(key)
   if (cached) return cached
 
-  // Try India-biased Nominatim first so "Delhi" / "Chandigarh" never resolve overseas,
-  // then fall back to global Nominatim if no Indian match exists.
-  for (const extra of ['&countrycodes=in', '']) {
-    try {
-      const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1${extra}&q=${encodeURIComponent(clean)}`
-      const res = await fetch(url, {
-        signal,
-        headers: { Accept: 'application/json' },
-      })
-      if (res.ok) {
-        const data = (await res.json()) as { lat: string; lon: string; display_name?: string }[]
-        const hit = data[0]
-        if (hit) {
-          const lat = Number.parseFloat(hit.lat)
-          const lng = Number.parseFloat(hit.lon)
-          if (Number.isFinite(lat) && Number.isFinite(lng)) {
-            const point: GeoPoint = {
-              lat,
-              lng,
-              label: formatDisplayName(hit.display_name, clean),
-              found: true,
-            }
-            writeCache(key, point)
-            return point
+  // Search globally and pick the highest-importance match so major cities
+  // (e.g. "New York", "Delhi", "London") never collide with tiny local lanes.
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q=${encodeURIComponent(clean)}`
+    const res = await fetch(url, {
+      signal,
+      headers: { Accept: 'application/json' },
+    })
+    if (res.ok) {
+      const data = (await res.json()) as {
+        lat: string
+        lon: string
+        display_name?: string
+        importance?: number
+      }[]
+      const sorted = [...data].sort((a, b) => (b.importance ?? 0) - (a.importance ?? 0))
+      const hit = sorted[0]
+      if (hit) {
+        const lat = Number.parseFloat(hit.lat)
+        const lng = Number.parseFloat(hit.lon)
+        if (Number.isFinite(lat) && Number.isFinite(lng)) {
+          const point: GeoPoint = {
+            lat,
+            lng,
+            label: formatDisplayName(hit.display_name, clean),
+            found: true,
           }
+          writeCache(key, point)
+          return point
         }
       }
-    } catch {
-      // Fall through to next attempt / Photon fuzzy geocoder.
     }
+  } catch {
+    // Fall through to Photon fuzzy geocoder.
   }
 
   // Fallback to free Photon fuzzy search (handles typos like "chndigarh airpoty").
