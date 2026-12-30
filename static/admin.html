@@ -759,11 +759,15 @@ window.setDrvView = (sub, flt) => {
 };
 
 function drawAllDrivers(drivers) {
-  const cities = [...new Set(drivers.map((d) => d.city).filter(Boolean))].sort();
+  const countries = [...new Set(drivers.map((d) => d.country).filter(Boolean))].sort();
+  const citiesFor = (country) =>
+    [...new Set(drivers.filter((d) => !country || d.country === country).map((d) => d.city).filter(Boolean))].sort();
+  const cities = citiesFor('');
   $('drv-body').innerHTML = `
     <div class="toolbar">
       <div class="toolbar-left">
         <input id="d-q" placeholder="Search name, code, mobile, vehicle…">
+        <select id="d-country"><option value="">All Countries</option>${countries.map((c) => `<option>${esc(c)}</option>`).join('')}</select>
         <select id="d-city"><option value="">All Cities</option>${cities.map((c) => `<option>${esc(c)}</option>`).join('')}</select>
         <select id="d-status">
           <option value="">All Statuses</option>
@@ -778,12 +782,14 @@ function drawAllDrivers(drivers) {
 
   const paint = () => {
     const q = ($('d-q')?.value || '').trim().toLowerCase();
+    const country = $('d-country')?.value || '';
     const city = $('d-city')?.value || '';
     const st = $('d-status')?.value || '';
     const filtered = drivers.filter((d) => {
+      if (country && d.country !== country) return false;
       if (city && d.city !== city) return false;
       if (st && d.availability_status !== st) return false;
-      if (q && !`${d.driver_code} ${d.full_name} ${d.mobile} ${d.city} ${d.assigned_vehicle_reg || ''}`.toLowerCase().includes(q)) return false;
+      if (q && !`${d.driver_code} ${d.full_name} ${d.mobile} ${d.city} ${d.country || ''} ${d.assigned_vehicle_reg || ''}`.toLowerCase().includes(q)) return false;
       return true;
     });
     const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -792,7 +798,7 @@ function drawAllDrivers(drivers) {
 
     $('d-tbl').innerHTML = renderTable([
       { label: 'Driver', render: (r) => `<div class="cell-main">${esc(r.full_name)}</div><div class="cell-sub">${esc(r.driver_code)} · ${esc(r.mobile)}</div>` },
-      { label: 'City', key: 'city' },
+      { label: 'City', render: (r) => `<div class="cell-main">${esc(r.city || '—')}</div><div class="cell-sub">${esc(r.country || '')}</div>` },
       { label: 'Assigned Vehicle', render: (r) => r.assigned_vehicle_reg ? `<div class="cell-main">${esc(r.assigned_vehicle_reg)}</div><div class="cell-sub">${esc(r.assigned_brand_name || '')} ${esc(r.assigned_model_name || '')}</div>` : '<span style="color:var(--muted)">Unassigned</span>' },
       { label: 'Current Status', render: (r) => `${badge(r.availability_status)}${r.has_leave_today ? ' <span class="badge err">Leave</span>' : ''}` },
       { label: 'Current Trip', render: (r) => r.current_trip ? `<a href="#" onclick="openTripDrawer('${esc(r.current_trip.ride_id)}');return false" style="color:var(--brand);font-weight:600;text-decoration:none">${esc(r.current_trip.ride_id)}</a><div class="cell-sub">${esc(r.current_trip.pickup)} → ${esc(r.current_trip.drop_location)}</div>` : '<span style="color:var(--muted)">None</span>' },
@@ -817,10 +823,23 @@ function drawAllDrivers(drivers) {
         btns.push(`<button class="btn xs" onclick="toggleDriver(${r.id}, 'online')">Set Online</button>`);
       }
       return btns.join('');
-    }) + (pages > 1 ? `<div class="pager"><span>Showing ${slice.length} of ${filtered.length} drivers</span><div style="display:flex;gap:6px"><button class="btn ghost xs" ${DRV_PAGE <= 1 ? 'disabled' : ''} onclick="DRV_PAGE--;loadTab('drivers')">Prev</button><span>Page ${DRV_PAGE}/${pages}</span><button class="btn ghost xs" ${DRV_PAGE >= pages ? 'disabled' : ''} onclick="DRV_PAGE++;loadTab('drivers')">Next</button></div></div>` : '');
+    }) + (pages > 1 ? `<div class="pager"><span>Showing ${slice.length} of ${filtered.length} drivers</span><div style="display:flex;gap:6px"><button class="btn ghost xs" id="d-prev" ${DRV_PAGE <= 1 ? 'disabled' : ''}>Prev</button><span>Page ${DRV_PAGE}/${pages}</span><button class="btn ghost xs" id="d-next" ${DRV_PAGE >= pages ? 'disabled' : ''}>Next</button></div></div>` : '');
+    const prev = $('d-prev');
+    const next = $('d-next');
+    if (prev) prev.onclick = () => { DRV_PAGE--; paint(); };
+    if (next) next.onclick = () => { DRV_PAGE++; paint(); };
   };
   paint();
   $('d-q').oninput = () => { DRV_PAGE = 1; paint(); };
+  $('d-country').onchange = () => {
+    const country = $('d-country').value;
+    const prevCity = $('d-city').value;
+    const nextCities = citiesFor(country);
+    $('d-city').innerHTML = `<option value="">All Cities</option>${nextCities.map((c) => `<option>${esc(c)}</option>`).join('')}`;
+    if (nextCities.includes(prevCity)) $('d-city').value = prevCity;
+    DRV_PAGE = 1;
+    paint();
+  };
   $('d-city').onchange = () => { DRV_PAGE = 1; paint(); };
   $('d-status').onchange = () => { DRV_PAGE = 1; paint(); };
   $('add-drv-btn').onclick = () => openModal('Add Driver',

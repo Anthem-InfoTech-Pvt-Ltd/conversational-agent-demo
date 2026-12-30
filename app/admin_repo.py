@@ -1003,6 +1003,9 @@ def get_drivers_ops() -> dict:
         )
         pending_assignments = int(cur.fetchone()["cnt"] or 0)
 
+        cur.execute("SELECT DISTINCT LOWER(city) AS city_key, country FROM service_locations WHERE city IS NOT NULL AND city != ''")
+        city_country = {r["city_key"]: r["country"] for r in cur.fetchall() if r.get("country")}
+
         cur.execute("SELECT * FROM driver_working_schedules WHERE day_of_week = WEEKDAY(CURDATE())")
         today_scheds = {r["driver_id"]: r for r in cur.fetchall()}
 
@@ -1042,6 +1045,10 @@ def get_drivers_ops() -> dict:
         excs = today_excs.get(did, [])
         drv["has_leave_today"] = any(e.get("exception_type") in ("leave", "unavailable") for e in excs)
         drv["exceptions_today"] = excs
+        # Derive country from service_locations, with phone-prefix fallback for custom cities.
+        c_key = str(drv.get("city") or "").strip().lower()
+        mob = str(drv.get("mobile") or "").strip()
+        drv["country"] = city_country.get(c_key) or ("USA" if mob.startswith("+1") else ("India" if mob.startswith("+91") else "Other"))
 
     summary = {
         "total": len(drivers),
