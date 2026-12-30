@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { CabMap } from '@/components/cab-map'
 import type { View, ViewAction } from '@/lib/api'
 import type { CallSnapshot } from '@/lib/call'
-import { plural, rupees } from '@/lib/format'
+import { money, plural, rupees } from '@/lib/format'
 import type { MonitorSnapshot } from '@/lib/monitor'
 import { cn } from '@/lib/utils'
 
@@ -247,7 +247,7 @@ function Task({ view, disabled, onTap }: { view: View; disabled: boolean; onTap:
           {buttons}
         </Card>
       ) : null}
-      {options.length ? <Options options={options} disabled={disabled} onTap={onTap} /> : null}
+      {options.length ? <Options options={options} currency={view.currency} disabled={disabled} onTap={onTap} /> : null}
       {offer || stage === 'confirming' ? null : buttons}
       {ride ? (
         <Ride ride={ride} prefs={view.prefs}>
@@ -290,7 +290,7 @@ function Steps({ labels, current }: { labels: string[]; current: number }) {
   )
 }
 
-function Options({ options, disabled, onTap }: { options: View['options']; disabled: boolean; onTap: Tap }) {
+function Options({ options, currency, disabled, onTap }: { options: View['options']; currency?: string; disabled: boolean; onTap: Tap }) {
   return (
     <ul className="grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-2">
       {options.map((o) => (
@@ -309,7 +309,7 @@ function Options({ options, disabled, onTap }: { options: View['options']; disab
             <span className="font-medium">{o.title}</span>
             <span className="text-muted-foreground text-xs">{o.subtitle}</span>
             <span className="mt-auto flex w-full flex-wrap items-center gap-x-2 pt-1">
-              <span className="font-medium tabular-nums">{rupees(o.price_inr)}</span>
+              <span className="font-medium tabular-nums">{money(o.price_inr, currency)}</span>
               {o.recommended ? <span className="text-xs font-medium text-(--brand)">Suggested</span> : null}
               {o.over_budget ? <span className="text-xs text-(--level-warn)">Over budget</span> : null}
             </span>
@@ -332,11 +332,11 @@ function details({ payment, spice, note, allergies }: View['prefs'], food: boole
     .join(' · ')
 }
 
-function Total({ label, amount }: { label: string; amount: number }) {
+function Total({ label, amount, currency }: { label: string; amount: number; currency?: string }) {
   return (
     <p className="flex justify-between border-t pt-2 font-medium">
       {label}
-      <span className="tabular-nums">{rupees(amount)}</span>
+      <span className="tabular-nums">{money(amount, currency)}</span>
     </p>
   )
 }
@@ -355,7 +355,7 @@ function Ride({ ride, prefs, children }: { ride: NonNullable<View['ride']>; pref
         {ride.pickup} → {ride.drop}
       </p>
       <p className="text-muted-foreground">{about.filter(Boolean).join(' · ')}</p>
-      <Total label="Fare" amount={ride.fare_inr} />
+      <Total label="Fare" amount={ride.fare_inr} currency={ride.currency} />
       {children}
     </Card>
   )

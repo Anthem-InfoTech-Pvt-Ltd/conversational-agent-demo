@@ -238,8 +238,9 @@ def make_quote(intent: str, slots: dict) -> dict:
     q = service.quote(slots)
     if intent == "cab_booking":
         ride = {k: q[k] for k in ("pickup", "drop", "time", "vehicle", "model", "distance_km", "fare_inr")}
+        ride["currency"] = q.get("currency", "INR")
         return {"intent": intent, "fire_slots": {**slots, "vehicle": q["vehicle"]},
-                "total_inr": q["fare_inr"], "ride": ride, "cart": None}
+                "total_inr": q["fare_inr"], "currency": ride["currency"], "ride": ride, "cart": None}
     cart = {"restaurant": q["restaurant"], "items": q["items"]}
     return {"intent": intent, "fire_slots": {**slots, "cart": cart},
             "total_inr": q["total_inr"], "ride": None, "cart": cart, "delivery_fee_inr": q["delivery_fee_inr"]}
@@ -644,8 +645,10 @@ def build_view(session, tracked: list[dict] = ()) -> dict:
     ride = None
     if quote and quote["ride"]:
         r = quote["ride"]
+        ride_cur = r.get("currency") or "INR"
         ride = {"pickup": r["pickup"], "drop": r["drop"], "time": r["time"], "vehicle": r["vehicle"],
-                "fare_inr": r["fare_inr"], "passengers": session.prefs.get("passengers"),
+                "fare_inr": r["fare_inr"], "currency": ride_cur,
+                "passengers": session.prefs.get("passengers"),
                 "luggage": session.prefs.get("luggage")}
 
     route = None
@@ -656,6 +659,16 @@ def build_view(session, tracked: list[dict] = ()) -> dict:
     booked = [{"id": t["id"], "kind": t["kind"], "title": t["title"], "total_inr": t.get("total_inr"),
                "can_cancel": can_cancel(t["kind"], t["stage"])}
               for t in tracked if t["kind"] in TASKS and t["stage"] != "cancelled"]
+    from app import currency as _cur
+    active_currency = "INR"
+    if task == "cab_booking":
+        active_currency = (
+            (ride and ride.get("currency"))
+            or _cur.currency_for_city(str(session.slots.get("pickup") or ""))["code"]
+        )
+    if offer and active_currency == "USD":
+        offer["title"] = _cur.apply_currency_symbol(offer["title"], "USD")
+
     return {"task": task, "stage": stage, "ask": ask and {"key": ask["key"], "text": ask["text"]},
             "chips": chips, "options": options, "offer": offer, "cart": cart, "ride": ride,
-            "route": route, "prefs": dict(session.prefs), "booked": booked}
+            "route": route, "prefs": dict(session.prefs), "booked": booked, "currency": active_currency}

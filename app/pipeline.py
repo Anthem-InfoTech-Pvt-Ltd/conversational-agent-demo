@@ -20,7 +20,7 @@ import re
 import time
 import uuid
 
-from app import (actions, activity, budget, config, db, decider, desk, fallback_router, global_understanding, handoff, input_validator, lang, phrases, post_booking, sarvam, selling,
+from app import (actions, activity, budget, config, currency, db, decider, desk, fallback_router, global_understanding, handoff, input_validator, lang, phrases, post_booking, sarvam, selling,
                  services, sessionlog, state as saved_state, support_strategy, tracking)
 from app.local_engine import create_engine
 from app.conversation import manager as conv_manager
@@ -1097,6 +1097,17 @@ async def _carry_out(session_id: str, session: Session, turn: Turn, result: Step
         reply_source = "sarvam" if live else "template"
     chat_ms = chat_ms if live or chat_live else None
 
+    active_currency = "INR"
+    if fired and fired[-1].get("endpoint") == "cab_booking":
+        resp_c = (fired[-1].get("response") or {}).get("currency")
+        if resp_c:
+            active_currency = resp_c
+    elif (result.intent == "cab_booking" or session.intent == "cab_booking"):
+        pickup_val = str(result.slots.get("pickup") or session.slots.get("pickup") or "")
+        active_currency = currency.currency_for_city(pickup_val)["code"]
+    if active_currency == "USD" and reply:
+        reply = currency.apply_currency_symbol(reply, "USD")
+
     audio, tts_ms = None, None
     # Use Sarvam TTS for all spoken replies when USE_SARVAM_VOICE is enabled (text-only turns send speak=False).
     if speak and reply and (stt_ms is not None or not free_turn or config.USE_SARVAM_VOICE):
@@ -1123,4 +1134,5 @@ async def _carry_out(session_id: str, session: Session, turn: Turn, result: Step
     return {"session_id": session_id, "turn_id": turn_id, "intent": result.intent, "action": result.action,
             "reply": reply, "events": turn.events, "fires": fired, "paused": handoff.is_paused(session_id),
             "end_call": end_call, "language": language, "audio": audio, "transcript": text,
+            "currency": active_currency,
             **_envelope(session_id, session)}

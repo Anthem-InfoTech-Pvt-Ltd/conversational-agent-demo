@@ -5,7 +5,7 @@ import httpx
 
 from datetime import timedelta
 
-from app import activity, booking_guard, db, schedule_service
+from app import activity, booking_guard, currency, db, schedule_service
 from app.services.base import MockService, find, fixture, text_of
 
 _ROAD_FACTOR = 1.3  # roads are longer than straight lines
@@ -20,9 +20,14 @@ def _geocode_sync(place: str) -> tuple[float, float] | None:
         return None
     if key in _GEO_CACHE:
         return _GEO_CACHE[key]
-    for params in (
-        {"format": "jsonv2", "limit": 1, "countrycodes": "in", "q": place.strip()},
-        {"format": "jsonv2", "limit": 1, "q": place.strip()},
+    param_list = (
+        ({"format": "jsonv2", "limit": 1, "countrycodes": "us", "q": place.strip()},
+         {"format": "jsonv2", "limit": 1, "q": place.strip()})
+        if currency.is_us_location(place)
+        else ({"format": "jsonv2", "limit": 1, "countrycodes": "in", "q": place.strip()},
+              {"format": "jsonv2", "limit": 1, "q": place.strip()})
+    )
+    for params in param_list:
     ):
         try:
             r = httpx.get(
@@ -136,37 +141,50 @@ class CabBooking(MockService):
         kind = self._vehicle(wanted, all_types)
         rate = all_types[kind]
         km = self._distance_km(pickup, drop)
-        base_fare = float(rate["base_inr"])
-        per_km_rate = float(rate["per_km_inr"])
-        tax_amount = 0.0
-        additional_charges = 0.0
-        min_fare = 0.0
-        fare = round(base_fare + km * per_km_rate)
-        if db.is_enabled() and rate.get("category_id"):
-            activity.emit("CALCULATING_FARE")
-            try:
-                from app import admin_repo
-                calc = admin_repo.preview_fare(
-                    category_id=rate["category_id"],
-                    model_id=rate.get("model_id"),
-                    distance_km=km,
-                    is_airport="airport" in pickup.lower() or "airport" in drop.lower(),
-                )
-                fare = round(calc["total_fare_inr"])
-                bd = calc.get("breakdown") or {}
-                base_fare = float(bd.get("base_fare", base_fare))
-                tax_amount = float(bd.get("tax_amount", 0.0))
-                additional_charges = float(
-                    bd.get("waiting_charge", 0.0)
-                    + bd.get("night_charge", 0.0)
-                    + bd.get("airport_surcharge", 0.0)
-                    + bd.get("booking_fee", 0.0)
-                    + bd.get("platform_fee", 0.0)
-                    + bd.get("toll_charges", 0.0)
-                    - bd.get("discount", 0.0)
-                )
-            except Exception:
-                pass
+        cur_info = currency.currency_for_city(pickup)
+        cur_code = cur_info["code"]
+        cur_sym = cur_info["symbol"]
+        is_airport = "airport" in pickup.lower() or "airport" in drop.lower()
+        if cur_code == "USD":
+            usd_calc = currency.usd_fare(kind, km, is_airport=is_airport)
+            base_fare = usd_calc["base_fare"]
+            per_km_rate = usd_calc["per_km_rate"]
+            min_fare = usd_calc["min_fare"]
+            additional_charges = usd_calc["additional_charges"]
+            tax_amount = usd_calc["tax_amount"]
+            fare = round(usd_calc["total"])
+        else:
+            base_fare = float(rate["base_inr"])
+            per_km_rate = float(rate["per_km_inr"])
+            tax_amount = 0.0
+            additional_charges = 0.0
+            min_fare = 0.0
+            fare = round(base_fare + km * per_km_rate)
+            if db.is_enabled() and rate.get("category_id"):
+                activity.emit("CALCULATING_FARE")
+                try:
+                    from app import admin_repo
+                    calc = admin_repo.preview_fare(
+                        category_id=rate["category_id"],
+                        model_id=rate.get("model_id"),
+                        distance_km=km,
+                        is_airport=is_airport,
+                    )
+                    fare = round(calc["total_fare_inr"])
+                    bd = calc.get("breakdown") or {}
+                    base_fare = float(bd.get("base_fare", base_fare))
+                    tax_amount = float(bd.get("tax_amount", 0.0))
+                    additional_charges = float(
+                        bd.get("waiting_charge", 0.0)
+                        + bd.get("night_charge", 0.0)
+                        + bd.get("airport_surcharge", 0.0)
+                        + bd.get("booking_fee", 0.0)
+                        + bd.get("platform_fee", 0.0)
+                        + bd.get("toll_charges", 0.0)
+                        - bd.get("discount", 0.0)
+                    )
+                except Exception:
+                    pass
         breakdown = booking_guard.build_fare_breakdown(
             distance_km=km,
             base_fare=base_fare,
@@ -188,7 +206,8 @@ class CabBooking(MockService):
                     "fare_breakdown": breakdown}
         return {"pickup": pickup, "drop": drop, "time": text_of(slots.get("time")) or "now",
                 "vehicle": kind, "model": rate["model"], "distance_km": km,
-                "fare_inr": fare, "fare_breakdown": breakdown}
+                "fare_inr": fare, "currency": cur_code, "currency_symbol": cur_sym,
+                "fare_breakdown": breakdown}
 
     def choice(self, wanted: str) -> dict:
         """A vehicle the customer named, as a slot. Nothing if it isn't one of ours."""
@@ -274,6 +293,8 @@ class CabBooking(MockService):
                     "driver": "No driver available" if is_scheduled else "No online driver available",
                     "distance_km": q["distance_km"],
                     "fare_inr": q["fare_inr"],
+                    "currency": q.get("currency", "INR"),
+                    "currency_symbol": q.get("currency_symbol", "₹"),
                     "eta_minutes": None,
                     "payment": text_of(slots.get("payment")) or "cash",
                     **({"note": note} if (note := text_of(slots.get("note"))) else {}),
@@ -295,6 +316,8 @@ class CabBooking(MockService):
             **({"driver_code": driver_code, "driver_rating": driver_rating} if driver_code else {}),
             "distance_km": q["distance_km"],
             "fare_inr": q["fare_inr"],
+            "currency": q.get("currency", "INR"),
+            "currency_symbol": q.get("currency_symbol", "₹"),
             "eta_minutes": self.rng.randint(3, 9),
             "payment": text_of(slots.get("payment")) or "cash",
             **({"note": note} if (note := text_of(slots.get("note"))) else {}),

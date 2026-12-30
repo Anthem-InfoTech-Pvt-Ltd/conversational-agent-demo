@@ -30,6 +30,7 @@ function latestConfirmedCab(monitor: MonitorSnapshot): ConfirmedBooking | null {
     luggage: typeof req.luggage === 'number' ? req.luggage : undefined,
     paymentMethod: String(r.payment ?? req.payment ?? 'cash'),
     fareInr: Number(r.fare_inr ?? 0),
+    currency: r.currency === 'USD' ? 'USD' : 'INR',
     status: String(r.status ?? 'confirmed'),
   }
 }

@@ -13,6 +13,7 @@ export interface ConfirmedBooking {
   luggage?: number
   paymentMethod?: string
   fareInr: number
+  currency?: 'INR' | 'USD'
   status: string
 }
 
@@ -39,9 +40,10 @@ export function BookingConfirmationCard({
     }
   }
 
-  const formattedFare = new Intl.NumberFormat('en-IN', {
+  const isUsd = booking.currency === 'USD'
+  const formattedFare = new Intl.NumberFormat(isUsd ? 'en-US' : 'en-IN', {
     style: 'currency',
-    currency: 'INR',
+    currency: isUsd ? 'USD' : 'INR',
     maximumFractionDigits: 0,
   }).format(booking.fareInr)
 

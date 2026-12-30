@@ -273,7 +273,12 @@ const PAGE_SIZE = 10;
 
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const money = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+const US_CITY_RE = /\b(new york|nyc|manhattan|brooklyn|queens|jfk|laguardia|lga|newark|ewr|jersey city|boston|philadelphia|washington|albany|buffalo|los angeles|san francisco|chicago|miami)\b/i;
+const rideCurrency = (r) => (r && (r.currency === 'USD' || US_CITY_RE.test(String(r.pickup || '')))) ? 'USD' : 'INR';
+const money = (n, cur = 'INR') => cur === 'USD'
+  ? '$' + Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })
+  : '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+const rideMoney = (r) => money(r.final_fare_inr ?? r.fare_inr, rideCurrency(r));
 
 const STATUS_LABELS = {
   online: 'Available',
@@ -447,7 +452,7 @@ async function loadTab(tab) {
           { label: 'Booking ID', render: (r) => `<a href="#" onclick="openTripDrawer('${esc(r.ride_id)}');return false" style="color:var(--brand);font-weight:600;text-decoration:none">${esc(r.ride_id)}</a>` },
           { label: 'Route', render: (r) => `<div class="cell-main">${esc(r.pickup)} → ${esc(r.drop_location)}</div><div class="cell-sub">${esc(r.distance_km || 0)} km · ${esc(fmtTime(r.created_at))}</div>` },
           { label: 'Driver / Vehicle', render: (r) => `<div class="cell-main">${esc(r.driver || 'Unassigned')}</div><div class="cell-sub">${esc(r.vehicle)}</div>` },
-          { label: 'Fare', render: (r) => money(r.final_fare_inr ?? r.fare_inr) },
+          { label: 'Fare', render: (r) => rideMoney(r) },
           { label: 'Payment', render: (r) => `<div class="cell-main">${esc(String(r.payment || 'cash').toUpperCase())}</div><div class="cell-sub">${esc(fmtStatus(r.payment_status || 'pending'))}</div>` },
           { label: 'Status', render: (r) => badge(r.status) },
         ], d.recent_rides, (r) => `<button class="btn ghost xs" onclick="openTripDrawer('${esc(r.ride_id)}')">Details</button>`)}`;
@@ -474,7 +479,7 @@ async function loadTab(tab) {
           { label: 'Booking ID', render: (r) => `<a href="#" onclick="openTripDrawer('${esc(r.ride_id)}');return false" style="color:var(--brand);font-weight:600;text-decoration:none">${esc(r.ride_id)}</a>` },
           { label: 'Route', render: (r) => `<div class="cell-main">${esc(r.pickup)} → ${esc(r.drop_location)}</div><div class="cell-sub">${esc(r.distance_km || 0)} km · ${esc(fmtTime(r.scheduled_pickup_at || r.created_at))}</div>` },
           { label: 'Driver / Vehicle', render: (r) => `<div class="cell-main">${esc(r.driver || 'Unassigned')}</div><div class="cell-sub">${esc(r.vehicle)}</div>` },
-          { label: 'Fare', render: (r) => money(r.final_fare_inr ?? r.fare_inr) },
+          { label: 'Fare', render: (r) => rideMoney(r) },
           { label: 'Payment', render: (r) => `${esc(String(r.payment || 'cash').toUpperCase())} · ${esc(fmtStatus(r.payment_status || 'pending'))}` },
           { label: 'Status', render: (r) => badge(r.status) },
         ], rows, (r) => `<button class="btn ghost xs" onclick="openTripDrawer('${esc(r.ride_id)}')">View</button>`
@@ -859,7 +864,7 @@ async function drawLiveTrips() {
     { label: 'Driver / Vehicle', render: (r) => `<div class="cell-main">${esc(r.driver || 'Unassigned')}</div><div class="cell-sub">${esc(r.vehicle)}</div>` },
     { label: 'Route', render: (r) => `<div class="cell-main">${esc(r.pickup)} → ${esc(r.drop_location)}</div><div class="cell-sub">${esc(r.distance_km || 0)} km</div>` },
     { label: 'Started / Elapsed', render: (r) => `<div class="cell-main">${fmtTime(r.created_at)}</div><div class="cell-sub">${r.elapsed_minutes ?? 0} min elapsed</div>` },
-    { label: 'Fare / Payment', render: (r) => `<div class="cell-main">${money(r.final_fare_inr ?? r.fare_inr)}</div><div class="cell-sub">${esc(String(r.payment || 'cash').toUpperCase())} · ${esc(fmtStatus(r.payment_status || 'pending'))}</div>` },
+    { label: 'Fare / Payment', render: (r) => `<div class="cell-main">${rideMoney(r)}</div><div class="cell-sub">${esc(String(r.payment || 'cash').toUpperCase())} · ${esc(fmtStatus(r.payment_status || 'pending'))}</div>` },
     { label: 'Status', render: (r) => badge(r.status) },
   ], items, (r) => `<button class="btn ghost xs" onclick="openTripDrawer('${esc(r.ride_id)}')">View</button>
     <button class="btn xs" onclick="openCompleteModal('${esc(r.ride_id)}')">Complete</button>
@@ -883,7 +888,7 @@ async function drawScheduledSub(scope = 'all') {
       { label: 'Route', render: (r) => `<div class="cell-main">${esc(r.pickup)} → ${esc(r.drop_location)}</div><div class="cell-sub">${esc(r.distance_km || 0)} km</div>` },
       { label: 'Scheduled Pickup', render: (r) => `<div class="cell-main">${fmtTime(r.scheduled_pickup_at)}</div><div class="cell-sub">${esc(r.ride_time)}</div>` },
       { label: 'Driver / Vehicle', render: (r) => `<div class="cell-main">${esc(r.driver || 'Unassigned')}</div><div class="cell-sub">${esc(r.vehicle)}</div>` },
-      { label: 'Fare', render: (r) => money(r.final_fare_inr ?? r.fare_inr) },
+      { label: 'Fare', render: (r) => rideMoney(r) },
       { label: 'Status', render: (r) => badge(r.status) },
     ], items, (r) => `<button class="btn ghost xs" onclick="openTripDrawer('${esc(r.ride_id)}')">View</button>
       <button class="btn ghost xs" onclick="openRescheduleModal('${esc(r.ride_id)}')">Reschedule</button>
@@ -917,7 +922,7 @@ async function drawHistorySub() {
     $('h-tbl').innerHTML = renderTable([
       { label: 'Booking ID', render: (r) => `<a href="#" onclick="openTripDrawer('${esc(r.ride_id)}');return false" style="color:var(--brand);font-weight:600;text-decoration:none">${esc(r.ride_id)}</a>` },
       { label: 'Route', render: (r) => `<div class="cell-main">${esc(r.pickup)} → ${esc(r.drop_location)}</div><div class="cell-sub">${esc(r.driver || '—')}</div>` },
-      { label: 'Final Fare', render: (r) => money(r.final_fare_inr ?? r.fare_inr) },
+      { label: 'Final Fare', render: (r) => rideMoney(r) },
       { label: 'Payment', render: (r) => `${esc(String(r.payment || 'cash').toUpperCase())} · ${esc(fmtStatus(r.payment_status || 'pending'))}` },
       { label: 'Status', render: (r) => badge(r.status) },
       { label: 'Reason / Closed By', render: (r) => r.closure_reason ? `<div class="cell-main">${esc(r.closure_reason)}</div><div class="cell-sub">${esc(r.closed_by || '')}</div>` : '—' },
@@ -1034,8 +1039,8 @@ window.openTripDrawer = async (rideId) => {
         <div class="kv"><span>Passengers / Bags</span><span>${esc(r.passengers ?? 1)} / ${esc(r.luggage ?? 0)}</span></div>
       </div>
       <div class="drawer-sec"><h4>Fare & Payment</h4>
-        <div class="kv"><span>Estimated Fare</span><span>${money(r.fare_inr)}</span></div>
-        <div class="kv"><span>Final Fare</span><strong>${money(r.final_fare_inr ?? r.fare_inr)}</strong></div>
+        <div class="kv"><span>Estimated Fare</span><span>${money(r.fare_inr, rideCurrency(r))}</span></div>
+        <div class="kv"><span>Final Fare</span><strong>${rideMoney(r)}</strong></div>
         <div class="kv"><span>Method</span><span>${esc(String(r.payment || 'cash').toUpperCase())}</span></div>
         <div class="kv"><span>Payment Status</span>${badge(r.payment_status || 'pending')}</div>
       </div>

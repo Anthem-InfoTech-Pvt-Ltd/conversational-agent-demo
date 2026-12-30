@@ -32,9 +32,11 @@ export interface View {
     time: string
     vehicle: string
     fare_inr: number
+    currency?: 'INR' | 'USD'
     passengers: number | null
     luggage: number | null
   } | null
+  currency?: 'INR' | 'USD'
   route?: { pickup: string | null; drop: string | null } | null
   prefs: {
     budget_inr: number | null
