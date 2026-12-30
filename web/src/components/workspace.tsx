@@ -1,12 +1,13 @@
 // The page: the call window, which holds everything the customer sees, and the internals beside it.
 // Under 860 px the window fills the screen and the internals open as a drawer.
 
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
 import { ActivityIcon, LayoutDashboardIcon, MoonIcon, SunIcon, XIcon } from 'lucide-react'
 import { BRAND } from '@/brand'
 import { AICompanion } from '@/components/companion/ai-companion'
 import { CallWindow } from '@/components/call-window'
+import { panelIsBusy } from '@/components/customer-panel'
 import { Internals } from '@/components/internals'
 import { Button } from '@/components/ui/button'
 import { useTheme } from '@/lib/theme'
@@ -94,6 +95,42 @@ export function Workspace() {
     </div>
   )
 
+  const conversationActive = agent.inCall || agent.segments.length > 0 || panelIsBusy(agent)
+  const targetSlot: 'centered' | 'docked-right' = conversationActive ? 'docked-right' : 'centered'
+
+  // Single persistent WebGL robot orchestrated by the in-scene GLSL portal (2400ms).
+  // Container snaps ONLY at 1200ms while robot is physically clipped below the portal plane.
+  const [visualSlot, setVisualSlot] = useState<'centered' | 'docked-right'>(targetSlot)
+  const [teleportKey, setTeleportKey] = useState(0)
+  const [teleporting, setTeleporting] = useState(false)
+  const pendingSlotRef = useRef<'centered' | 'docked-right'>(targetSlot)
+  const activeSlotRef = useRef<'centered' | 'docked-right'>(targetSlot)
+
+  useEffect(() => {
+    if (!wide) {
+      setVisualSlot(targetSlot)
+      setTeleporting(false)
+      activeSlotRef.current = targetSlot
+      pendingSlotRef.current = targetSlot
+      return
+    }
+    if (targetSlot === activeSlotRef.current) return
+    activeSlotRef.current = targetSlot
+    pendingSlotRef.current = targetSlot
+    setTeleporting(true)
+    setTeleportKey((k) => k + 1)
+  }, [targetSlot, wide])
+
+  const handleTeleportMidpoint = useCallback(() => {
+    setVisualSlot(pendingSlotRef.current)
+  }, [])
+
+  const handleTeleportComplete = useCallback(() => {
+    setTeleporting(false)
+  }, [])
+
+  const dockedRight = wide && visualSlot === 'docked-right'
+
   return (
     <div data-wide={wide ? 'true' : 'false'} className="app-shell flex h-dvh flex-col overflow-hidden">
       {wide ? (
@@ -102,8 +139,14 @@ export function Workspace() {
           {buttons}
         </header>
       ) : null}
-      <div className={cn('flex min-h-0 flex-1 items-stretch justify-center gap-6', wide && 'p-5')}>
-        <main className={cn('relative min-w-0 flex-1', wide && !presenting && 'max-w-3xl')}>
+      <div className={cn('relative flex min-h-0 flex-1 items-stretch justify-center overflow-hidden', wide && 'p-5')}>
+        <main
+          className={cn(
+            'relative z-10 min-w-0 flex-1 transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
+            wide && !presenting && 'max-w-3xl',
+            wide && conversationActive && 'lg:-translate-x-[112px] xl:-translate-x-[132px] 2xl:-translate-x-[148px]',
+          )}
+        >
           <CallWindow
             call={call}
             agent={agent}
@@ -112,23 +155,37 @@ export function Workspace() {
             className={wide ? 'rounded-3xl border border-border/70 bg-background/95 shadow-[0_2px_6px_rgba(15,23,42,0.04),0_20px_50px_-16px_rgba(15,23,42,0.12)] backdrop-blur-sm' : undefined}
           />
         </main>
-        {wide ? (
-          <aside className="hidden w-[220px] shrink-0 flex-col items-center justify-center gap-2 lg:flex xl:w-[260px] 2xl:w-[300px]">
+
+        {/* ONLY ONE persistent 3D WebGL robot instance on the entire page (zero duplicates ever!). */}
+        <div
+          data-robot-position={visualSlot}
+          className={cn(
+            'pointer-events-none fixed z-30 flex flex-col items-center',
+            'left-3 top-2 translate-x-0 translate-y-0',
+            wide && visualSlot === 'centered' && 'lg:absolute lg:left-1/2 lg:top-[30%] lg:-translate-x-1/2 lg:-translate-y-1/2',
+            wide && visualSlot === 'docked-right' && 'lg:absolute lg:left-[min(calc(50%+286px),calc(100%-268px))] lg:top-1/2 lg:translate-x-0 lg:-translate-y-1/2 xl:left-[min(calc(50%+268px),calc(100%-300px))] 2xl:left-[min(calc(50%+256px),calc(100%-320px))]',
+          )}
+        >
+          <div className="pointer-events-auto">
             <AICompanion
               voiceState={agent.state}
               variant="inline"
-              size="hero"
-              showBubble={false}
+              size={!wide ? 'avatar' : dockedRight ? 'hero' : 'stage'}
+              teleportKey={teleportKey}
+              onTeleportMidpoint={handleTeleportMidpoint}
+              onTeleportComplete={handleTeleportComplete}
               onClick={() => {
                 if (agent.state === 'speaking') call.interrupt()
                 else if (!agent.inCall) void call.start()
               }}
             />
-            <span className="rounded-full border border-border/60 bg-background/80 px-3 py-1 text-xs font-medium text-muted-foreground shadow-sm backdrop-blur-sm">
-              {agent.statusLabel}
+          </div>
+          {dockedRight && !teleporting ? (
+            <span className="mt-1 rounded-full border border-border/60 bg-background/85 px-3.5 py-1 text-xs font-medium capitalize text-muted-foreground shadow-sm backdrop-blur-sm transition-opacity duration-300">
+              {agent.statusLabel || (agent.state === 'idle' ? 'Ready' : agent.state)}
             </span>
-          </aside>
-        ) : null}
+          ) : null}
+        </div>
       </div>
       <Dialog.Root open={drawerOpen} onOpenChange={setDrawerOpen}>
         <Dialog.Portal>

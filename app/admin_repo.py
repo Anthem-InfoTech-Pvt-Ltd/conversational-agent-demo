@@ -10,6 +10,7 @@ Provides:
 import json
 import logging
 import os
+import time
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
@@ -468,6 +469,17 @@ def _make_naive_local(dt):
     return dt.replace(tzinfo=None) if getattr(dt, "tzinfo", None) is not None else dt
 
 
+_CAB_TYPES_CACHE: dict[tuple, tuple[float, dict[str, dict]]] = {}
+_PRICING_RULES_CACHE: tuple[float, list[dict]] | None = None
+_CAB_CACHE_TTL = 15.0  # seconds — avoids 25+ duplicate TLS MySQL handshakes per quote turn
+
+
+def invalidate_cab_caches() -> None:
+    global _PRICING_RULES_CACHE
+    _CAB_TYPES_CACHE.clear()
+    _PRICING_RULES_CACHE = None
+
+
 def live_cab_types(pickup: str = "", scheduled_dt=None) -> dict[str, dict] | None:
     """Return active DB-backed cab categories with default model & pricing.
 
@@ -481,6 +493,12 @@ def live_cab_types(pickup: str = "", scheduled_dt=None) -> dict[str, dict] | Non
     """
     if not db.is_enabled():
         return None
+    sched_key = scheduled_dt.isoformat() if scheduled_dt is not None else ""
+    cache_key = (pickup.strip().lower(), sched_key)
+    now_mono = time.monotonic()
+    hit = _CAB_TYPES_CACHE.get(cache_key)
+    if hit and (now_mono - hit[0]) < _CAB_CACHE_TTL:
+        return {k: dict(v) for k, v in hit[1].items()}
     with db.connect() as conn, conn.cursor() as cur:
         city = _driver_city_in_pickup(cur, pickup)
         if pickup and not city:
@@ -584,7 +602,10 @@ def live_cab_types(pickup: str = "", scheduled_dt=None) -> dict[str, dict] | Non
             "bags": int(r.get("luggage_capacity") or r["default_luggage"] or 2),
             "line": r.get("description") or f"{r['name']} with {r.get('passenger_capacity') or r['default_passengers']} seats.",
         }
-    return out
+    if len(_CAB_TYPES_CACHE) > 128:
+        _CAB_TYPES_CACHE.clear()
+    _CAB_TYPES_CACHE[cache_key] = (time.monotonic(), out)
+    return {k: dict(v) for k, v in out.items()}
 
 
 def match_driver_and_vehicle(category_code: str, pickup: str = "") -> dict | None:
@@ -891,7 +912,13 @@ def preview_fare(
     toll_inr: float = 0,
     discount_inr: float = 0,
 ) -> dict:
-    rules = list_table("pricing", limit=200)
+    global _PRICING_RULES_CACHE
+    now_mono = time.monotonic()
+    if _PRICING_RULES_CACHE and (now_mono - _PRICING_RULES_CACHE[0]) < _CAB_CACHE_TTL:
+        rules = _PRICING_RULES_CACHE[1]
+    else:
+        rules = list_table("pricing", limit=200)
+        _PRICING_RULES_CACHE = (now_mono, rules)
     rule = select_pricing_rule(rules, category_id=category_id, model_id=model_id, location_id=location_id)
     if not rule:
         raise ValueError("No active pricing rule matches this category/model/location.")

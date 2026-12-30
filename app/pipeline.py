@@ -618,6 +618,7 @@ async def run_turn(session_id: str, text: str, language: str | None = None, spea
         prior_context = {
             "intent": session.intent,
             "stage": session.stage,
+            "ask_key": session.ask["key"] if session.ask else None,
             "slots": dict(session.slots),
             "prefs": {k: (list(v) if isinstance(v, list) else v) for k, v in session.prefs.items()},
             "frustration": session.frustration,
@@ -773,7 +774,7 @@ async def run_turn(session_id: str, text: str, language: str | None = None, spea
             # V2.3 Centralized Fallback Router: evaluate context conflict, destructive
             # commands, missing expected entities, and unreliable STT BEFORE accepting local
             # or triggering Groq fallback.
-            prior_ask_key = session.ask["key"] if (prior_context["stage"] == "collecting" and session.ask) else None
+            prior_ask_key = prior_context["ask_key"] if prior_context["stage"] == "collecting" else None
             groq_available = (
                 config.ENABLE_GROQ_FALLBACK
                 and bool(config.GROQ_API_KEY)

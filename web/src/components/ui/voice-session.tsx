@@ -3112,7 +3112,7 @@ export function VoiceSession({ state, segments, inputLevel, outputLevel, visual 
 
       
       <header className="relative flex min-h-16 shrink-0 items-center gap-3 border-b border-(color:--chatcn-border)/60 ps-4 pe-3 py-2">
-        {textMode ? (
+        {textMode && headerAvatar !== null ? (
           <div className={cn("grid shrink-0 place-items-center ease-(--chatcn-ease-out) transition-[opacity,scale] duration-200 motion-reduce:transition-none", headerAvatar ? "size-12" : "size-7")}>
             {headerAvatar ?? (<VoiceOrb size={28} state={orbState(state)} inputLevel={inputLevel} outputLevel={outputLevel} label=""/>)}
           </div>
@@ -3133,8 +3133,8 @@ export function VoiceSession({ state, segments, inputLevel, outputLevel, visual 
       <div data-slot="voice-session-stage" className={cn("ease-(--chatcn-ease-out) grid shrink-0 transition-[grid-template-rows,opacity] duration-280 motion-reduce:transition-none", textMode ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100", !textMode && !showTranscript && "flex-1")} inert={textMode || undefined}>
         <div className="flex min-h-0 flex-col items-center justify-center overflow-hidden">
           <div className={cn("flex flex-col items-center", compact ? "gap-1 pt-2 pb-2" : "gap-2 pt-3 pb-4")}>
-            {stageVisual ? (
-              <div className="grid shrink-0 place-items-center">{stageVisual}</div>
+            {stageVisual !== undefined ? (
+              stageVisual ? <div className="grid shrink-0 place-items-center">{stageVisual}</div> : (<div className={cn(!compact && "h-44")} aria-hidden="true"/>)
             ) : (
               <button type="button" disabled={!canInterrupt} onClick={onInterrupt} aria-label={canInterrupt ? `Interrupt ${title}` : undefined} tabIndex={canInterrupt ? 0 : -1} className={cn("chatcn-focus grid place-items-center rounded-full outline-offset-4", canInterrupt ? "cursor-pointer" : "cursor-default")}>
                 <span className={cn("grid place-items-center", "ease-(--chatcn-ease-out) transition-[scale,margin] duration-280 motion-reduce:transition-none", compact ? "my-0 scale-100" : showTranscript ? "-my-10 scale-[0.64]" : "scale-100")}>
