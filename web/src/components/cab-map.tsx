@@ -75,6 +75,18 @@ async function fetchOsrmRoute(
   }
 }
 
+function isOutsideIndia(pt: GeoPoint): boolean {
+  return pt.lat < 6 || pt.lat > 38 || pt.lng < 68 || pt.lng > 98
+}
+
+function formatDistance(km: number, useMiles: boolean): string {
+  if (useMiles) {
+    const mi = Math.round(km * 0.621371 * 10) / 10
+    return `${mi} mi`
+  }
+  return `${km} km`
+}
+
 export function CabMap({
   pickup,
   drop,
@@ -87,6 +99,7 @@ export function CabMap({
   const layerRef = useRef<L.LayerGroup | null>(null)
   const [dark, setDark] = useState(isDarkMode)
   const [routeKm, setRouteKm] = useState<number | null>(null)
+  const [useMiles, setUseMiles] = useState(false)
   const [locating, setLocating] = useState(false)
   const [notFound, setNotFound] = useState(false)
   const [resolvedPickup, setResolvedPickup] = useState<string | null>(null)
@@ -274,6 +287,7 @@ export function CabMap({
 
         setResolvedPickup(from.label)
         setResolvedDrop(to.label)
+        setUseMiles(isOutsideIndia(from) || isOutsideIndia(to))
         const approxKm = Math.round(Math.max(1, haversineKm(from, to) * 1.2) * 10) / 10
         setRouteKm(approxKm)
         drawRoute(from, to, [[from.lat, from.lng], [to.lat, to.lng]], true)
@@ -318,7 +332,7 @@ export function CabMap({
         ) : notFound ? (
           <span className="text-muted-foreground">· Location not found</span>
         ) : routeKm ? (
-          <span className="text-muted-foreground tabular-nums">· {routeKm} km</span>
+          <span className="text-muted-foreground tabular-nums">· {formatDistance(routeKm, useMiles)}</span>
         ) : null}
         {etaLabel ? <span className="text-(--brand) tabular-nums">· {etaLabel}</span> : null}
       </div>

@@ -46,7 +46,7 @@ const NOTICES = {
   micDenied: 'The microphone is blocked, so this is a text chat. To talk, allow the microphone in your browser and start again.',
   micMissing: 'No microphone was found, so this is a text chat. Connect one and start again to talk.',
   budget: 'Voice is switched off for now. You can keep typing and using the buttons.',
-  offline: 'Voice is not available right now: anything you say is replaced by a sample sentence, and replies are text only. Type to use your own words.',
+  offline: 'Voice recognition is offline right now; you can keep typing and Aira will speak replies using browser speech.',
   recording: 'The recording could not be opened. Check your internet connection and try again.',
 }
 
@@ -590,7 +590,7 @@ export class Call {
   private armWaitFiller(signal: AbortSignal) {
     this.clearWaitFiller()
     const wantVoice = (this.phase === 'live' && this.mode === 'voice') || this.speakTyped
-    if (this.replaying || this.voiceOff || !wantVoice || this.useSarvamVoice || !hasBrowserTTS()) return
+    if (this.replaying || this.voiceOff || !wantVoice || !hasBrowserTTS()) return
     const lastAssistant = [...this.segments].reverse().find((s) => s.role === 'assistant')?.text ?? ''
     const isBudgetSearch = /budget|बजट/i.test(lastAssistant)
     const delay = isBudgetSearch ? WAIT_FILLER_BUDGET_DELAY_MS : WAIT_FILLER_DELAY_MS
@@ -706,7 +706,10 @@ export class Call {
     if (joined) this.handoff = joined.response as Handoff
   }
 
-  /** Captions the reply and speaks it (recorded audio via Speaker, otherwise free browser TTS). */
+  /** Captions the reply and speaks it with automatic 3-tier TTS fallback:
+   *  1) Sarvam AI TTS (`response.audio`)
+   *  2) Free browser SpeechSynthesis (`speakLocal`) even if Sarvam failed/403
+   *  3) Timed speaking window so Aira's lips animate naturally when no audio engine is present. */
   private async say(response: { reply: string | null; audio?: string | null; language?: string }, signal: AbortSignal) {
     if (!response.reply) return
     const id = this.addSegment({ role: 'assistant', text: response.reply })
@@ -719,18 +722,34 @@ export class Call {
         this.activity = 'speaking'
         this.update()
       })
-      if (!signal.aborted && this.speakingId === id) this.speakingId = null
+      if (!signal.aborted && this.speakingId === id) {
+        this.speakingId = null
+        this.activity = 'listening'
+        this.update()
+      }
       this.armSilence()
       return
     }
     const wantVoice = (this.phase === 'live' && this.mode === 'voice') || this.speakTyped
-    if (!this.replaying && wantVoice && !this.useSarvamVoice && hasBrowserTTS()) {
+    if (!this.replaying && wantVoice) {
       this.speakingId = id
-      await speakLocal(response.reply, response.language, () => {
+      if (hasBrowserTTS()) {
+        await speakLocal(response.reply, response.language, () => {
+          this.activity = 'speaking'
+          this.update()
+        })
+      } else {
+        // Priority 3: text-driven lip-sync window when no audio engine is available
         this.activity = 'speaking'
         this.update()
-      })
-      if (!signal.aborted && this.speakingId === id) this.speakingId = null
+        const ms = Math.max(1200, Math.min(7000, response.reply.length * 58))
+        await wait(ms)
+      }
+      if (!signal.aborted && this.speakingId === id) {
+        this.speakingId = null
+        this.activity = 'listening'
+        this.update()
+      }
       this.browserStt?.nudge(3500)
     }
     this.armSilence()
@@ -918,7 +937,7 @@ export class Call {
     if (this.replaying) statusLabel = this.replaying.done ? 'Recording finished' : 'Recording'
     if (this.phase === 'idle' && this.activity !== 'listening' && this.activity !== 'interrupted') state = this.activity
     if (this.phase === 'ended' && !this.replaying) statusLabel = 'Ready when you are'
-    if (this.busy && this.liveActivityMessage && !this.replaying) statusLabel = this.liveActivityMessage
+    if (this.busy && this.activity !== 'speaking' && this.liveActivityMessage && !this.replaying) statusLabel = this.liveActivityMessage
     if (this.phase === 'live' && !this.replaying && (state === 'listening' || state === 'interrupted')) {
       if (this.mode === 'text') {
         state = 'listening'

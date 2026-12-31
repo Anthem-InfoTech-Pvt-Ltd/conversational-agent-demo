@@ -26,6 +26,7 @@ export type HumanAction =
   | 'double_nod'
   | 'head_tilt'
   | 'typing'
+  | 'mouse_use'
   | 'headset_adjust'
   | 'farewell_wave'
 

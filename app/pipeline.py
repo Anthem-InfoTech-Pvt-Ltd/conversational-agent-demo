@@ -77,7 +77,17 @@ _FAST_HANDOFF = re.compile(
     r"^\W*(human|agent|real\s+person|talk\s+to\s+(a\s+)?(human|person|agent|someone|representative)|"
     r"connect\s+to\s+(an?\s+)?agent|insaan\s+se\s+baat\s+karo)\W*$", re.I)
 
+_IDENTITY = re.compile(
+    r"^\W*(who\s+are\s+(?:you|u)|what(?:'s|\s+is)\s+your\s+name|your\s+name|what\s+can\s+you\s+do|introduce\s+yourself|"
+    r"tum\s+kaun\s+ho|aap\s+kaun\s+ho|kaun\s+ho|tera\s+naam\s+kya\s+hai|aapka\s+naam\s+kya\s+hai|"
+    r"आप\s+कौन\s+हैं|तुम\s+कौन\s+हो|आपका\s+नाम\s+क्या\s+है)\W*$", re.I)
+
 _FAST_SMALLTALK_REPLIES = {
+    "identity": {
+        "en-IN": "I'm Aira, your AI receptionist. I can help you book a cab, order food, track an order, or connect you with support.",
+        "hi-IN": "मैं आइरा हूँ, आपकी AI रिसेप्शनिस्ट। मैं कैब बुक करने, खाना ऑर्डर करने, ऑर्डर ट्रैक करने या सपोर्ट से जोड़ने में मदद कर सकती हूँ।",
+        "hinglish": "Main Aira hoon, aapki AI receptionist. Main cab book karne, food order karne, order track karne ya support se connect karne me madad kar sakti hoon.",
+    },
     "greeting": {
         "en-IN": "Hi! I can help you book a cab, order food, track an order, or sort out a complaint. What would you like to do?",
         "hi-IN": "नमस्ते! मैं कैब बुक करने, खाना ऑर्डर करने, ट्रैक करने या शिकायत में मदद कर सकता हूँ। क्या करना चाहेंगे?",
@@ -106,6 +116,10 @@ def _fast_step(session: Session, text: str) -> tuple[Step, str | None] | None:
         return step(session, Decision(intent="human_handoff", confidence=1.0, slots=Slots(),
                                       missing_slots=[], action="handoff", followup_question_hint=None,
                                       reason="Fast-path: user asked for a human agent.")), None
+    if _IDENTITY.match(clean):
+        return step(session, Decision(intent="smalltalk", confidence=1.0, slots=Slots(),
+                                      missing_slots=[], action="chat", followup_question_hint=None,
+                                      reason="Fast-path: identity (skipped Groq).")), "identity"
     if _GREETING.match(clean):
         return step(session, Decision(intent="smalltalk", confidence=1.0, slots=Slots(),
                                       missing_slots=[], action="chat", followup_question_hint=None,

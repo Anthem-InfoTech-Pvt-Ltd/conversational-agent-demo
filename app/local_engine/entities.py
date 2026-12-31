@@ -217,10 +217,26 @@ class EntityExtractor:
             if val is not None and val >= 10:
                 ent.budget_inr = val
 
-        # 3. Passengers & luggage (with en-IN STT homophone support + stutter dedupe: "to to two people" -> 2)
+        # 3. Passengers & luggage (with en-IN STT homophone support + natural relational phrases + stutter dedupe)
         dedup_norm = re.sub(r"\b(to|too|two)\s+(?:(?:to|too|two)\s+)+(people|persons?|pax|passengers?|bags?|backs?|begs?|beds?|luggage)\b", r"2 \2", norm, flags=re.I)
+        _rel_match = re.search(
+            r"\b(?:me|i)\s+(?:and|&|with)\s+(?:(\d+|one|two|three|four|five|six|ek|do|teen|char|chaar|paanch)\s+)?(?:my\s+)?(?:brother|sister|friend|wife|husband|mom|mother|dad|father|partner|colleague|cousin|son|daughter|kid|child|bhai|behen|dost|patni|pati|mummy|papa|beta|beti|friends?|brothers?|sisters?|kids?|children|colleagues?|cousins?)\b",
+            dedup_norm,
+            re.I,
+        ) or re.search(
+            r"\b(?:my\s+)?(?:brother|sister|friend|wife|husband|mom|mother|dad|father|partner|colleague|cousin|bhai|behen|dost)\s+(?:and|&|aur)\s+(?:me|i|main)\b",
+            dedup_norm,
+            re.I,
+        )
         if _ALONE_RE.search(dedup_norm):
             ent.passengers = 1
+        elif _rel_match:
+            extra_raw = _rel_match.group(1) if _rel_match.lastindex else None
+            extra = parse_number_phrase(extra_raw) if extra_raw else 1
+            if extra is not None and 1 <= extra <= 20:
+                ent.passengers = 1 + extra
+        elif re.search(r"\b(?:both of us|hum dono|we two|a couple|couple)\b", dedup_norm, re.I):
+            ent.passengers = 2
         elif m := _PASSENGERS_RE.search(dedup_norm):
             raw_p = m.group(1).strip().lower()
             val = _STT_NUM_HOMOPHONES.get(raw_p) if raw_p in _STT_NUM_HOMOPHONES else parse_number_phrase(raw_p)

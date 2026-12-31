@@ -13,10 +13,10 @@ import { BRAND } from '@/brand'
 import type { VoiceSessionState } from '@/components/ui/voice-session'
 import { cn } from '@/lib/utils'
 import {
-  DigitalHumanController,
+  HumanBehaviorDirector,
   type HumanBones,
   type MorphMeshEntry,
-} from './digital-human-controller'
+} from './behavior/director'
 import type {
   AttentionTarget,
   HumanAction,
@@ -24,7 +24,8 @@ import type {
   HumanTelemetry,
 } from './types'
 
-const MODEL_URL = '/models/receptionist.glb'
+const MODEL_URL = '/models/receptionist-v5.glb'
+const MODEL_FALLBACK_URL = '/models/receptionist-v4.glb'
 const OFFICE_BG_URL = '/app/office-bg.jpg'
 
 export interface HumanActionRequest {
@@ -271,6 +272,7 @@ const PLAYGROUND_ACTIONS: { label: string; action: HumanAction }[] = [
   { label: 'Double Nod', action: 'double_nod' },
   { label: 'Head Tilt', action: 'head_tilt' },
   { label: 'Typing', action: 'typing' },
+  { label: 'Mouse', action: 'mouse_use' },
   { label: 'Headset', action: 'headset_adjust' },
   { label: 'Wave', action: 'farewell_wave' },
 ]
@@ -327,7 +329,7 @@ export function DigitalHumanPanel({
   className?: string
 }) {
   const hostRef = useRef<HTMLDivElement>(null)
-  const ctrlRef = useRef<DigitalHumanController | null>(null)
+  const ctrlRef = useRef<HumanBehaviorDirector | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadFailed, setLoadFailed] = useState(false)
   const [bgFailed, setBgFailed] = useState(false)
@@ -338,10 +340,23 @@ export function DigitalHumanPanel({
     onExpandedChange?.(next)
   }
 
-  // Dev-only Human Animation Playground (auto-stripped in production builds)
+  // Dev-only Human Animation Studio + Lip-Sync Test Panel state (auto-stripped in production)
   const isDev = import.meta.env.DEV
   const [playgroundOpen, setPlaygroundOpen] = useState(false)
   const [overrideEmotion, setOverrideEmotion] = useState<HumanEmotion | null>(null)
+  const [studioPaused, setStudioPaused] = useState(false)
+  const [studioSpeed, setStudioSpeed] = useState(1.0)
+  const [demoRunning, setDemoRunning] = useState(false)
+  const [activeLayers, setActiveLayers] = useState<string[]>([])
+  const [demoLabel, setDemoLabel] = useState('')
+  const [lipAudioTime, setLipAudioTime] = useState(0)
+  const [lipAmp, setLipAmp] = useState(0)
+  const [lipWeight, setLipWeight] = useState(0)
+  const [lipDrift, setLipDrift] = useState(0)
+  const [customAudioMsg, setCustomAudioMsg] = useState('')
+  const testAudioRef = useRef<HTMLAudioElement | null>(null)
+  const testAnalyserRef = useRef<{ analyser: AnalyserNode; data: Uint8Array<ArrayBuffer> } | null>(null)
+  const [testSpeaking, setTestSpeaking] = useState(false)
   const [telemetry, setTelemetry] = useState<HumanTelemetry>({
     fps: 60,
     emotion,
@@ -369,15 +384,22 @@ export function DigitalHumanPanel({
   playgroundOpenRef.current = playgroundOpen
 
   // Sync Sarvam AI TTS speech state directly into Oculus viseme controller
+  // Fixes the race condition where voiceState='speaking' arrives 1 frame before lastAssistantText!
   const prevVoiceStateRef = useRef<VoiceSessionState>(voiceState)
+  const lastStartedTextRef = useRef<string>('')
   useEffect(() => {
     const ctrl = ctrlRef.current
     const prev = prevVoiceStateRef.current
     prevVoiceStateRef.current = voiceState
     if (!ctrl) return
-    if (voiceState === 'speaking' && prev !== 'speaking') {
-      ctrl.startSpeech(speechTextRef.current)
-    } else if (voiceState !== 'speaking' && prev === 'speaking') {
+    if (voiceState === 'speaking') {
+      const txt = speechTextRef.current.trim()
+      if (prev !== 'speaking' || (txt && txt !== lastStartedTextRef.current)) {
+        lastStartedTextRef.current = txt
+        ctrl.startSpeech(txt)
+      }
+    } else if (prev === 'speaking') {
+      lastStartedTextRef.current = ''
       ctrl.stopSpeech()
     }
   }, [voiceState, lastAssistantText])
@@ -393,8 +415,11 @@ export function DigitalHumanPanel({
     const host = hostRef.current
     if (!host) return
 
-    const ctrl = new DigitalHumanController()
+    const ctrl = new HumanBehaviorDirector()
     ctrlRef.current = ctrl
+    if (isDev && typeof window !== 'undefined') {
+      ;(window as unknown as Record<string, unknown>).__AIRA_DIRECTOR__ = ctrl
+    }
     const shirtTex = createFormalShirtTextures()
     const hairTex = createHairStrandTexture()
 
@@ -457,13 +482,15 @@ export function DigitalHumanPanel({
     let ready = false
 
     const loader = new GLTFLoader()
-    loader.load(
-      MODEL_URL,
-      (gltf) => {
-        if (disposed) return
-        const model = gltf.scene
+    const onGltfLoaded = (gltf: { scene: THREE.Group }) => {
+      if (disposed) return
+      const model = gltf.scene
 
+        let hasEmbeddedHeadset = false
+        let hasEmbeddedCollar = false
         model.traverse((obj) => {
+          if (obj.name.startsWith('SupportHeadset')) hasEmbeddedHeadset = true
+          if (obj.name.startsWith('FormalShirt_Collar')) hasEmbeddedCollar = true
           if (obj instanceof THREE.Mesh) {
             obj.frustumCulled = false
             if (obj.morphTargetDictionary && obj.morphTargetInfluences) {
@@ -474,39 +501,42 @@ export function DigitalHumanPanel({
               })
             }
 
-            // Upgrade materials WITHOUT changing her identity/face/hair geometry
+            // Preserve Blender-exported V4 materials (razor-straight blazer, folded shirt collar, ivory cotton, skin micro-normal, hair cards)
             const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
             for (const m of mats) {
               if (!(m instanceof THREE.MeshStandardMaterial)) continue
-              if (m.name === 'Wolf3D_Outfit_Top') {
-                // Tailored white formal cotton shirt (weave + placket + buttons + seam shadows)
-                m.map = shirtTex.map
-                m.normalMap = null
-                m.roughnessMap = null
-                m.metalnessMap = null
-                m.color = new THREE.Color(0xffffff)
-                m.bumpMap = shirtTex.bump
-                m.bumpScale = 0.0042
-                m.roughness = 0.9
+              if (m.name === 'HairCards_Alpha') {
+                m.alphaTest = 0.32
+                m.transparent = true
+                m.side = THREE.DoubleSide
+                m.depthWrite = false
+                m.roughness = 0.56
+                m.needsUpdate = true
+              } else if (m.name.includes('Blazer_Navy')) {
+                m.roughness = 0.78
+                m.metalness = 0.03
+                m.envMapIntensity = 0.55
+                m.needsUpdate = true
+              } else if (m.name.includes('Shirt_OffWhite') || m.name.includes('Shirt_Ivory') || m.name.includes('Shirt_Collar') || m.name === 'Wolf3D_Outfit_Top' || m.name === 'FormalShirt_Cotton' || m.name === 'InnerShirt_Ivory') {
+                m.roughness = 0.88
                 m.metalness = 0.02
+                m.envMapIntensity = 0.45
                 m.needsUpdate = true
               } else if (m.name === 'Wolf3D_Hair') {
-                // Fine directional strand bump + reduced plastic glare
                 m.bumpMap = hairTex
                 m.bumpScale = 0.0065
-                m.roughness = 0.56
-                m.metalness = 0.1
+                m.roughness = 0.54
+                m.metalness = 0.08
                 m.envMapIntensity = 0.62
                 m.needsUpdate = true
               } else if (m.name === 'Wolf3D_Skin') {
-                // Natural skin roughness & softer shadows (no washed-out plastic shine)
                 m.roughness = 0.62
                 m.metalness = 0.0
-                m.envMapIntensity = 0.46
+                m.envMapIntensity = 0.45
                 m.needsUpdate = true
-              } else if (m.name === 'Wolf3D_Glasses') {
-                m.roughness = 0.28
-                m.metalness = 0.5
+              } else if (m.name.includes('Glasses')) {
+                m.roughness = 0.26
+                m.metalness = 0.52
                 m.envMapIntensity = 0.55
                 m.needsUpdate = true
               }
@@ -529,34 +559,74 @@ export function DigitalHumanPanel({
           }
         })
 
-        // Attach professional matte-graphite customer support headset + tailored shirt collar
-        if (bones.head) {
+        // Disable procedural headset/collar automatically when embedded in receptionist-v2.glb
+        if (!hasEmbeddedHeadset && bones.head) {
           bones.head.add(buildSupportHeadset())
         }
-        if (bones.neck) {
+        if (!hasEmbeddedCollar && bones.neck) {
           bones.neck.add(buildShirtCollar())
         }
 
         scene.add(model)
         model.updateMatrixWorld(true)
 
-        // Store Head landmark for dynamic aspect-aware framing on every resize
-        headWorld = bones.head ? new THREE.Vector3() : null
-        if (bones.head && headWorld) {
-          bones.head.getWorldPosition(headWorld)
-        }
-        frameCamera(host.clientWidth || width, host.clientHeight || height)
+      // Store Head landmark for dynamic aspect-aware framing on every resize
+      headWorld = bones.head ? new THREE.Vector3() : null
+      if (bones.head && headWorld) {
+        bones.head.getWorldPosition(headWorld)
+      }
 
-        ctrl.captureRest(bones)
-        ready = true
-        setLoading(false)
-        setLoadFailed(false)
-      },
+      // Add subtle stationary dark charcoal ergonomic office chair backrest with woven mesh texture
+      if (headWorld && !scene.getObjectByName('OfficeChairBack')) {
+        const chairGroup = new THREE.Group()
+        chairGroup.name = 'OfficeChairBack'
+        const meshMat = new THREE.MeshStandardMaterial({
+          color: 0x2a2e36,
+          bumpMap: shirtTex.bump,
+          bumpScale: 0.008,
+          roughness: 0.86,
+          metalness: 0.08,
+        })
+        const frameMat = new THREE.MeshStandardMaterial({
+          color: 0x1b1e24,
+          roughness: 0.46,
+          metalness: 0.35,
+        })
+        const back = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.24, 10, 24), meshMat)
+        back.scale.set(1.06, 1.0, 0.14)
+        chairGroup.add(back)
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(0.225, 0.014, 10, 32), frameMat)
+        rim.scale.set(1.04, 1.48, 0.8)
+        chairGroup.add(rim)
+        chairGroup.position.set(headWorld.x, headWorld.y - 0.36, headWorld.z - 0.25)
+        scene.add(chairGroup)
+      }
+
+      frameCamera(host.clientWidth || width, host.clientHeight || height)
+
+      ctrl.captureRest(bones)
+      ready = true
+      setLoading(false)
+      setLoadFailed(false)
+    }
+
+    loader.load(
+      MODEL_URL,
+      onGltfLoaded,
       undefined,
       () => {
         if (disposed) return
-        setLoading(false)
-        setLoadFailed(true)
+        // Graceful fallback to V2 if V3 fails to load
+        loader.load(
+          MODEL_FALLBACK_URL,
+          onGltfLoaded,
+          undefined,
+          () => {
+            if (disposed) return
+            setLoading(false)
+            setLoadFailed(true)
+          },
+        )
       },
     )
 
@@ -601,7 +671,19 @@ export function DigitalHumanPanel({
       const dtRaw = (now - last) / 1000
       last = now
       const st = stateRef.current
-      const lvl = Math.min(1, Math.max(0, audioRef.current ? audioRef.current() : 0))
+      let lvl = Math.min(1, Math.max(0, audioRef.current ? audioRef.current() : 0))
+      const ta = testAudioRef.current
+      const taActive = Boolean(ta && !ta.paused && !ta.ended)
+      if (taActive && testAnalyserRef.current) {
+        const { analyser, data } = testAnalyserRef.current
+        analyser.getByteTimeDomainData(data)
+        let sum = 0
+        for (let i = 0; i < data.length; i++) {
+          const v = (data[i] - 128) / 128
+          sum += v * v
+        }
+        lvl = Math.min(1, Math.sqrt(sum / data.length) * 3.8)
+      }
 
       frames += 1
       fpsTimer += dtRaw
@@ -610,13 +692,20 @@ export function DigitalHumanPanel({
         frames = 0
         fpsTimer = 0
         if (isDev && playgroundOpenRef.current) {
+          setActiveLayers(ctrl.activeLayers)
+          setDemoLabel(ctrl.currentDemoLabel)
+          setDemoRunning(ctrl.demoActive)
+          setLipAudioTime(taActive && ta ? Number(ta.currentTime.toFixed(2)) : 0)
+          setLipAmp(Number(lvl.toFixed(2)))
+          setLipWeight(Number(ctrl.visemes.currentWeight.toFixed(2)))
+          setLipDrift(ctrl.visemes.lastDriftMs)
           setTelemetry({
             fps: currentFps,
             emotion: emotionRef.current,
             attention: attentionRef.current,
             viseme: ctrl.activeViseme,
             action: ctrl.activeAction,
-            scenario: scenarioRef.current,
+            scenario: ctrl.currentDemoLabel || scenarioRef.current,
           })
         }
       }
@@ -625,10 +714,12 @@ export function DigitalHumanPanel({
         ctrl.update(bones, morphMeshes, {
           emotion: emotionRef.current,
           attention: attentionRef.current,
-          speaking: st === 'speaking',
+          speaking: st === 'speaking' || taActive,
           listening: st === 'listening' || st === 'interrupted',
           audioLevel: lvl,
           dtRaw,
+          audioTimeSec: taActive && ta ? ta.currentTime : undefined,
+          audioDurationSec: taActive && ta && Number.isFinite(ta.duration) ? ta.duration : undefined,
         })
       }
 
@@ -755,15 +846,128 @@ export function DigitalHumanPanel({
       {isDev && playgroundOpen ? (
         <div className="absolute inset-x-3 bottom-16 z-30 max-h-[58%] overflow-y-auto rounded-xl border border-white/25 bg-slate-950/85 p-2.5 text-[10px] text-slate-100 backdrop-blur-md">
           <div className="mb-1.5 flex items-center justify-between font-semibold text-teal-300">
-            <span>Animation Playground (DEV)</span>
+            <span>Aira Animation Studio (DEV)</span>
             <span className="font-mono text-slate-300">{telemetry.fps} FPS</span>
           </div>
+          <div className="mb-2 flex flex-wrap items-center gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                const c = ctrlRef.current
+                if (!c) return
+                if (c.demoActive) {
+                  c.stopDemo()
+                  setDemoRunning(false)
+                } else {
+                  c.startDemo()
+                  setDemoRunning(true)
+                }
+              }}
+              className={cn(
+                'rounded px-2 py-0.5 font-semibold transition',
+                demoRunning ? 'bg-rose-500 text-white' : 'bg-teal-500 text-white hover:bg-teal-400',
+              )}
+            >
+              {demoRunning ? 'Stop 30s Demo' : 'Run 30s Demo'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const c = ctrlRef.current
+                if (!c) return
+                c.paused = !c.paused
+                setStudioPaused(c.paused)
+              }}
+              className="rounded bg-white/10 px-2 py-0.5 transition hover:bg-white/20"
+            >
+              {studioPaused ? 'Resume' : 'Pause'}
+            </button>
+            <label className="ml-auto inline-flex items-center gap-1 text-[9px] text-slate-300">
+              <span>{studioSpeed.toFixed(1)}×</span>
+              <input
+                type="range"
+                min={0.5}
+                max={2}
+                step={0.1}
+                value={studioSpeed}
+                onChange={(e) => {
+                  const v = Number(e.target.value)
+                  setStudioSpeed(v)
+                  if (ctrlRef.current) ctrlRef.current.speed = v
+                }}
+                className="w-16 accent-teal-400"
+              />
+            </label>
+          </div>
+          {demoLabel ? (
+            <div className="mb-1.5 rounded bg-teal-500/20 px-2 py-0.5 text-[9.5px] font-medium text-teal-200">
+              {demoLabel}
+            </div>
+          ) : null}
           <div className="mb-2 grid grid-cols-2 gap-x-2 gap-y-0.5 rounded bg-white/5 px-2 py-1 font-mono text-[9.5px] text-slate-300">
             <span>emo: <b className="text-white">{telemetry.emotion}</b></span>
             <span>eye: <b className="text-white">{telemetry.attention}</b></span>
             <span>vis: <b className="text-teal-300">{telemetry.viseme}</b></span>
             <span>act: <b className="text-amber-300">{telemetry.action}</b></span>
-            <span className="col-span-2 truncate">scn: <b className="text-cyan-300">{telemetry.scenario}</b></span>
+            <span>t: <b className="text-white">{lipAudioTime}s</b></span>
+            <span>amp: <b className="text-emerald-300">{lipAmp}</b></span>
+            <span>wt: <b className="text-teal-200">{lipWeight}</b></span>
+            <span>drift: <b className="text-amber-200">{lipDrift}ms</b></span>
+            <span className="col-span-2 truncate">layers: <b className="text-cyan-300">{activeLayers.join(', ') || 'idle'}</b></span>
+          </div>
+          <div className="mb-1 text-[9.5px] font-semibold uppercase tracking-wide text-slate-400">Lip-Sync Audio Upload</div>
+          <div className="mb-2 flex flex-col gap-1">
+            <input
+              type="text"
+              placeholder="Transcript for uploaded audio…"
+              value={customAudioMsg}
+              onChange={(e) => setCustomAudioMsg(e.target.value)}
+              className="rounded bg-white/10 px-2 py-1 text-[9.5px] text-white placeholder:text-slate-400 focus:outline-none"
+            />
+            <div className="flex items-center gap-1">
+              <input
+                type="file"
+                accept="audio/*"
+                className="w-full text-[9px] text-slate-300 file:mr-2 file:rounded file:border-0 file:bg-teal-600 file:px-2 file:py-0.5 file:text-[9px] file:text-white"
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  if (!file || !ctrlRef.current) return
+                  const url = URL.createObjectURL(file)
+                  const audio = new Audio(url)
+                  const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+                  const ctx = new AudioCtx()
+                  const src = ctx.createMediaElementSource(audio)
+                  const analyser = ctx.createAnalyser()
+                  analyser.fftSize = 256
+                  src.connect(analyser)
+                  analyser.connect(ctx.destination)
+                  testAnalyserRef.current = { analyser, data: new Uint8Array(analyser.frequencyBinCount) }
+                  testAudioRef.current = audio
+                  ctrlRef.current.startSpeech(customAudioMsg || 'Hello, I am Aira. How can I help you today?')
+                  setTestSpeaking(true)
+                  audio.onended = () => {
+                    ctrlRef.current?.stopSpeech()
+                    setTestSpeaking(false)
+                    URL.revokeObjectURL(url)
+                    ctx.close()
+                  }
+                  void audio.play()
+                }}
+              />
+              {testSpeaking ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    testAudioRef.current?.pause()
+                    ctrlRef.current?.stopSpeech()
+                    setTestSpeaking(false)
+                  }}
+                  className="shrink-0 rounded bg-rose-500 px-2 py-0.5 text-[9px] font-semibold text-white"
+                >
+                  Stop
+                </button>
+              ) : null}
+            </div>
           </div>
           <div className="mb-1 text-[9.5px] font-semibold uppercase tracking-wide text-slate-400">Emotion</div>
           <div className="mb-2 flex flex-wrap gap-1">

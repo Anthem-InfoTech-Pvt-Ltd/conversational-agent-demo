@@ -17,6 +17,8 @@ import {
   Minimize2Icon,
   MoonIcon,
   SunIcon,
+  Volume2Icon,
+  VolumeXIcon,
   XIcon,
 } from 'lucide-react'
 import { BRAND } from '@/brand'
@@ -249,7 +251,7 @@ export function Workspace() {
   const lastAssistantText = useMemo(() => {
     for (let i = agent.segments.length - 1; i >= 0; i--) {
       const seg = agent.segments[i]
-      if (seg.speaker === 'assistant' && seg.text) return seg.text
+      if (seg.role === 'assistant' && seg.text) return seg.text
     }
     return ''
   }, [agent.segments])
@@ -383,6 +385,19 @@ export function Workspace() {
             </div>
 
             <span className="mx-0.5 hidden h-4 w-px bg-border sm:block" aria-hidden="true" />
+
+            {/* Speak Replies ON/OFF toggle (independent of microphone availability) */}
+            <Button
+              variant="ghost"
+              size="icon"
+              className={cn('size-8 rounded-lg', agent.speakTyped && 'text-teal-600 dark:text-teal-400')}
+              aria-label={agent.speakTyped ? 'Mute spoken replies' : 'Speak replies'}
+              aria-pressed={agent.speakTyped}
+              title={agent.speakTyped ? 'Speak Replies: ON' : 'Speak Replies: OFF'}
+              onClick={() => call.setSpeakTyped(!agent.speakTyped)}
+            >
+              {agent.speakTyped ? <Volume2Icon className="size-4" /> : <VolumeXIcon className="size-4" />}
+            </Button>
 
             {/* Expand Video toggle (controls the single persistent DigitalHumanPanel) */}
             <Button

@@ -97,14 +97,19 @@ export function textToVisemeSequence(text: string): VisemeStep[] {
 
 export class VisemeController {
   private seq: VisemeStep[] = []
+  private totalDuration = 0
   private elapsed = 0
   private active = false
   public currentViseme: OculusViseme = 'viseme_sil'
+  public currentWeight = 0
+  public lastDriftMs = 0
 
-  /** Start speaking a new utterance using its text aligned to Sarvam playback. */
+  /** Start speaking a new utterance using its text aligned to real audio playback. */
   start(text: string) {
     this.seq = textToVisemeSequence(text)
+    this.totalDuration = this.seq.reduce((sum, s) => sum + s.duration, 0)
     this.elapsed = 0
+    this.lastDriftMs = 0
     this.active = this.seq.length > 0
   }
 
@@ -112,40 +117,65 @@ export class VisemeController {
   stop() {
     this.active = false
     this.seq = []
+    this.totalDuration = 0
     this.elapsed = 0
     this.currentViseme = 'viseme_sil'
+    this.currentWeight = 0
+    this.lastDriftMs = 0
   }
 
-  /** Sample the active viseme & intensity weight for this frame. */
-  update(dt: number, speaking: boolean, audioLevel: number): { viseme: OculusViseme; weight: number } {
+  /**
+   * Sample the active viseme & weight for this frame.
+   * When `audioTimeSec` and `audioDurationSec` are provided from the actual audio
+   * playback clock, samples proportionally to the real audio duration (zero drift!).
+   */
+  update(
+    dt: number,
+    speaking: boolean,
+    audioLevel: number,
+    audioTimeSec?: number,
+    audioDurationSec?: number,
+  ): { viseme: OculusViseme; weight: number } {
     if (!speaking) {
       if (this.active) this.stop()
       this.currentViseme = 'viseme_sil'
+      this.currentWeight = 0
       return { viseme: 'viseme_sil', weight: 0 }
     }
 
-    const energy = audioLevel > 0.025 ? Math.min(1, audioLevel * 2.3) : 0.82
-    if (!this.active || this.seq.length === 0) {
-      this.currentViseme = 'viseme_aa'
-      return { viseme: 'viseme_aa', weight: energy * 0.55 }
+    const energy = audioLevel > 0.015 ? Math.min(1, audioLevel * 2.5) : 0.78
+    if (!this.active || this.seq.length === 0 || this.totalDuration <= 0) {
+      this.currentViseme = audioLevel > 0.02 ? 'viseme_aa' : 'viseme_sil'
+      this.currentWeight = audioLevel > 0.02 ? energy * 0.6 : 0
+      return { viseme: this.currentViseme, weight: this.currentWeight }
     }
 
-    this.elapsed += dt
+    // Authoritative audio playback clock when available
+    let sampleTime = this.elapsed + dt
+    if (
+      audioTimeSec !== undefined &&
+      audioDurationSec !== undefined &&
+      audioDurationSec > 0.05
+    ) {
+      const scaled = (Math.min(audioTimeSec, audioDurationSec) / audioDurationSec) * this.totalDuration
+      this.lastDriftMs = Math.round(Math.abs(scaled - sampleTime) * 1000)
+      sampleTime = scaled
+    }
+    this.elapsed = sampleTime
+
     let acc = 0
     for (const step of this.seq) {
       acc += step.duration
       if (this.elapsed <= acc) {
         this.currentViseme = step.viseme
-        return { viseme: step.viseme, weight: step.weight * energy }
+        this.currentWeight = step.weight * energy
+        return { viseme: this.currentViseme, weight: this.currentWeight }
       }
     }
 
-    // If audio is still playing slightly past text estimate, loop subtle vowel cadence safely
-    if (audioLevel > 0.03) {
-      this.elapsed = 0
-      return { viseme: this.seq[0].viseme, weight: energy * 0.65 }
-    }
-    this.stop()
+    // Close mouth cleanly at the end of utterance
+    this.currentViseme = 'viseme_sil'
+    this.currentWeight = 0
     return { viseme: 'viseme_sil', weight: 0 }
   }
 }

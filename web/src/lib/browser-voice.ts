@@ -400,6 +400,12 @@ export function speakLocal(text: string, language?: string, onStart?: () => void
   const myGen = activeSpeechGen
   return new Promise<void>((resolve) => {
     let settled = false
+    let started = false
+    const triggerStart = () => {
+      if (started || myGen !== activeSpeechGen) return
+      started = true
+      onStart?.()
+    }
     const finish = () => {
       if (settled) return
       settled = true
@@ -407,7 +413,7 @@ export function speakLocal(text: string, language?: string, onStart?: () => void
       if (activeUtterance === utter) activeUtterance = null
       resolve()
     }
-    const maxMs = Math.max(4000, Math.min(25000, text.length * 110))
+    const maxMs = Math.max(2500, Math.min(18000, text.length * 75))
     const watchdog = window.setTimeout(finish, maxMs)
 
     const utter = new SpeechSynthesisUtterance(text)
@@ -426,13 +432,15 @@ export function speakLocal(text: string, language?: string, onStart?: () => void
         finish()
         return
       }
-      onStart?.()
+      triggerStart()
     }
     utter.onend = finish
     utter.onerror = finish
     try {
       if (window.speechSynthesis.paused) window.speechSynthesis.resume()
       window.speechSynthesis.speak(utter)
+      // Fallback: start speaking immediately if browser delays or skips onstart
+      window.setTimeout(triggerStart, 80)
     } catch {
       finish()
     }
