@@ -33,79 +33,204 @@ export interface HumanActionRequest {
   duration?: number
 }
 
-/** Generate a subtle cotton weave bump texture so the white formal shirt looks natural, not flat plastic. */
-function createCottonTexture(): THREE.CanvasTexture {
+/** Generate a crisp 512x512 tailored white cotton formal shirt texture with weave, placket, seams & buttons. */
+function createFormalShirtTextures(): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
+  const c = document.createElement('canvas')
+  c.width = 512
+  c.height = 512
+  const ctx = c.getContext('2d')!
+
+  // Soft tailored ivory-white cotton base (avoids blown-out flat pure white)
+  const baseGrad = ctx.createLinearGradient(0, 0, 0, 512)
+  baseGrad.addColorStop(0, '#dfe4ec')
+  baseGrad.addColorStop(0.28, '#eaeef3')
+  baseGrad.addColorStop(1, '#e1e6ee')
+  ctx.fillStyle = baseGrad
+  ctx.fillRect(0, 0, 512, 512)
+
+  // Fine woven cotton grain
+  for (let y = 0; y < 512; y += 2) {
+    ctx.fillStyle = y % 4 === 0 ? 'rgba(255,255,255,0.22)' : 'rgba(100,116,139,0.045)'
+    ctx.fillRect(0, y, 512, 1)
+  }
+  for (let x = 0; x < 512; x += 2) {
+    ctx.fillStyle = x % 4 === 0 ? 'rgba(255,255,255,0.12)' : 'rgba(71,85,105,0.035)'
+    ctx.fillRect(x, 0, 1, 512)
+  }
+
+  // Subtle vertical shoulder/drape shadows
+  for (const sx of [130, 382]) {
+    const fold = ctx.createRadialGradient(sx, 210, 10, sx, 210, 120)
+    fold.addColorStop(0, 'rgba(71,85,105,0.07)')
+    fold.addColorStop(1, 'rgba(71,85,105,0)')
+    ctx.fillStyle = fold
+    ctx.fillRect(sx - 120, 60, 240, 360)
+  }
+
+  // Center front placket + subtle stitching + matte pearl buttons
+  ctx.fillStyle = 'rgba(255,255,255,0.35)'
+  ctx.fillRect(244, 0, 24, 512)
+  ctx.strokeStyle = 'rgba(100,116,139,0.28)'
+  ctx.lineWidth = 1.5
+  ctx.setLineDash([4, 3])
+  ctx.beginPath()
+  ctx.moveTo(246, 0); ctx.lineTo(246, 512)
+  ctx.moveTo(266, 0); ctx.lineTo(266, 512)
+  ctx.stroke()
+  ctx.setLineDash([])
+
+  for (const by of [95, 165, 235, 305, 375]) {
+    ctx.fillStyle = 'rgba(71,85,105,0.22)'
+    ctx.beginPath()
+    ctx.arc(256, by + 2, 5.5, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = '#f1f5f9'
+    ctx.beginPath()
+    ctx.arc(256, by, 5, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(100,116,139,0.35)'
+    ctx.lineWidth = 0.8
+    ctx.stroke()
+  }
+
+  const map = new THREE.CanvasTexture(c)
+  map.colorSpace = THREE.SRGBColorSpace
+  map.wrapS = map.wrapT = THREE.RepeatWrapping
+
+  // Matching fine weave bump map
+  const b = document.createElement('canvas')
+  b.width = 128
+  b.height = 128
+  const bctx = b.getContext('2d')!
+  bctx.fillStyle = '#808080'
+  bctx.fillRect(0, 0, 128, 128)
+  for (let y = 0; y < 128; y += 2) {
+    bctx.fillStyle = y % 4 === 0 ? '#929292' : '#6e6e6e'
+    bctx.fillRect(0, y, 128, 1)
+  }
+  const bump = new THREE.CanvasTexture(b)
+  bump.wrapS = bump.wrapT = THREE.RepeatWrapping
+  bump.repeat.set(12, 12)
+  return { map, bump }
+}
+
+/** Generate directional fine hair strand bump texture to reduce flat plastic look. */
+function createHairStrandTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas')
   c.width = 128
   c.height = 128
   const ctx = c.getContext('2d')!
   ctx.fillStyle = '#808080'
   ctx.fillRect(0, 0, 128, 128)
-  for (let y = 0; y < 128; y += 2) {
-    ctx.fillStyle = y % 4 === 0 ? '#8c8c8c' : '#747474'
-    ctx.fillRect(0, y, 128, 1)
-  }
   for (let x = 0; x < 128; x += 2) {
-    ctx.fillStyle = x % 4 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)'
+    const v = 96 + Math.floor((Math.sin(x * 0.7) * 0.5 + 0.5) * 60)
+    ctx.fillStyle = `rgb(${v},${v},${v})`
     ctx.fillRect(x, 0, 1, 128)
   }
   const tex = new THREE.CanvasTexture(c)
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping
-  tex.repeat.set(10, 10)
+  tex.repeat.set(8, 2)
   return tex
 }
 
-/** Build a matte-black customer support headset attached directly to the Head bone. */
+/** Subtle 3D tailored formal shirt collar attached to the Neck bone. */
+function buildShirtCollar(): THREE.Group {
+  const collar = new THREE.Group()
+  collar.name = 'FormalShirtCollar'
+  const fabric = new THREE.MeshStandardMaterial({
+    color: 0xe8ecf2,
+    roughness: 0.9,
+    metalness: 0.02,
+    side: THREE.DoubleSide,
+  })
+  const innerShadow = new THREE.MeshStandardMaterial({
+    color: 0xcbd5e1,
+    roughness: 0.95,
+    metalness: 0.0,
+    side: THREE.DoubleSide,
+  })
+
+  // Folded crisp collar band circling the lower neck
+  const band = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.068, 0.088, 0.042, 28, 1, true, 0.45, Math.PI * 2 - 0.9),
+    fabric,
+  )
+  band.position.set(0, -0.022, -0.008)
+  collar.add(band)
+
+  // Left & Right pointed shirt collar lapels resting naturally above collarbone
+  for (const side of [-1, 1] as const) {
+    const shape = new THREE.Shape()
+    shape.moveTo(0, 0)
+    shape.lineTo(side * 0.044, 0.012)
+    shape.lineTo(side * 0.056, -0.026)
+    shape.lineTo(side * 0.012, -0.032)
+    shape.closePath()
+    const lapel = new THREE.Mesh(new THREE.ShapeGeometry(shape), fabric)
+    lapel.position.set(side * 0.014, -0.016, 0.068)
+    lapel.rotation.set(0.38, side * 0.24, side * -0.14)
+    collar.add(lapel)
+
+    // Subtle shadowed inner edge
+    const liner = new THREE.Mesh(new THREE.ShapeGeometry(shape), innerShadow)
+    liner.position.set(side * 0.014, -0.018, 0.065)
+    liner.rotation.set(0.38, side * 0.24, side * -0.14)
+    collar.add(liner)
+  }
+
+  return collar
+}
+
+/** Build a matte-graphite customer support headset attached directly to the Head bone. */
 function buildSupportHeadset(): THREE.Group {
   const group = new THREE.Group()
   group.name = 'SupportHeadset'
 
-  const matteBlack = new THREE.MeshStandardMaterial({
-    color: 0x1b1e23,
-    roughness: 0.48,
-    metalness: 0.35,
+  const matteGraphite = new THREE.MeshStandardMaterial({
+    color: 0x22262d,
+    roughness: 0.44,
+    metalness: 0.42,
   })
   const cushion = new THREE.MeshStandardMaterial({
-    color: 0x111317,
-    roughness: 0.82,
-    metalness: 0.08,
+    color: 0x121418,
+    roughness: 0.88,
+    metalness: 0.06,
   })
   const metalAccent = new THREE.MeshStandardMaterial({
-    color: 0x4b5563,
-    roughness: 0.32,
-    metalness: 0.78,
+    color: 0x64748b,
+    roughness: 0.3,
+    metalness: 0.8,
   })
 
-  // Arch headband curving comfortably over hair without clipping
+  // Arch headband curving cleanly over hair with generous clearance
   const bandCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.098, 0.032, 0.0),
-    new THREE.Vector3(-0.094, 0.115, -0.005),
+    new THREE.Vector3(-0.10, 0.032, 0.0),
+    new THREE.Vector3(-0.095, 0.116, -0.005),
     new THREE.Vector3(-0.056, 0.178, -0.006),
-    new THREE.Vector3(0.0, 0.194, -0.006),
+    new THREE.Vector3(0.0, 0.195, -0.006),
     new THREE.Vector3(0.056, 0.178, -0.006),
-    new THREE.Vector3(0.094, 0.115, -0.005),
-    new THREE.Vector3(0.098, 0.032, 0.0),
+    new THREE.Vector3(0.095, 0.116, -0.005),
+    new THREE.Vector3(0.10, 0.032, 0.0),
   ])
-  const bandGeo = new THREE.TubeGeometry(bandCurve, 32, 0.0085, 12, false)
-  group.add(new THREE.Mesh(bandGeo, matteBlack))
+  group.add(new THREE.Mesh(new THREE.TubeGeometry(bandCurve, 32, 0.0085, 12, false), matteGraphite))
 
   // Top soft headband pad
   const padCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.045, 0.184, -0.006),
-    new THREE.Vector3(0.0, 0.191, -0.006),
-    new THREE.Vector3(0.045, 0.184, -0.006),
+    new THREE.Vector3(-0.045, 0.185, -0.006),
+    new THREE.Vector3(0.0, 0.192, -0.006),
+    new THREE.Vector3(0.045, 0.185, -0.006),
   ])
   group.add(new THREE.Mesh(new THREE.TubeGeometry(padCurve, 16, 0.011, 10, false), cushion))
 
   // Left & Right ear cups + soft cushions + metallic accent rings
   for (const side of [-1, 1] as const) {
     const cup = new THREE.Group()
-    cup.position.set(side * 0.099, 0.025, 0.0)
+    cup.position.set(side * 0.101, 0.025, 0.0)
     const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.033, 0.018, 24), cushion)
     pad.rotation.z = Math.PI / 2
     cup.add(pad)
 
-    const shell = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.031, 0.014, 24), matteBlack)
+    const shell = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.031, 0.014, 24), matteGraphite)
     shell.rotation.z = Math.PI / 2
     shell.position.x = side * 0.011
     cup.add(shell)
@@ -118,19 +243,19 @@ function buildSupportHeadset(): THREE.Group {
     group.add(cup)
   }
 
-  // Adjustable microphone boom curving cleanly beside her left cheek toward mouth
+  // Ergonomic microphone boom curving smoothly beside her mouth corner (~2.5cm away)
   const boomCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.105, 0.018, 0.01),
-    new THREE.Vector3(0.102, -0.012, 0.068),
-    new THREE.Vector3(0.066, -0.036, 0.118),
-    new THREE.Vector3(0.028, -0.044, 0.132),
+    new THREE.Vector3(0.106, 0.016, 0.012),
+    new THREE.Vector3(0.104, 0.0, 0.068),
+    new THREE.Vector3(0.066, -0.008, 0.116),
+    new THREE.Vector3(0.036, -0.01, 0.13),
   ])
-  group.add(new THREE.Mesh(new THREE.TubeGeometry(boomCurve, 22, 0.0032, 8, false), matteBlack))
+  group.add(new THREE.Mesh(new THREE.TubeGeometry(boomCurve, 24, 0.003, 8, false), matteGraphite))
 
-  // Foam mic tip near mouth corner
-  const micTip = new THREE.Mesh(new THREE.CapsuleGeometry(0.0065, 0.011, 6, 12), cushion)
-  micTip.rotation.z = Math.PI / 2.2
-  micTip.position.set(0.024, -0.045, 0.133)
+  // Compact foam mic capsule positioned accurately beside the corner of her mouth
+  const micTip = new THREE.Mesh(new THREE.CapsuleGeometry(0.006, 0.01, 6, 12), cushion)
+  micTip.rotation.z = Math.PI / 2.1
+  micTip.position.set(0.032, -0.01, 0.132)
   group.add(micTip)
 
   return group
@@ -270,7 +395,8 @@ export function DigitalHumanPanel({
 
     const ctrl = new DigitalHumanController()
     ctrlRef.current = ctrl
-    const cottonTex = createCottonTexture()
+    const shirtTex = createFormalShirtTextures()
+    const hairTex = createHairStrandTexture()
 
     let disposed = false
     const width = host.clientWidth || 420
@@ -284,7 +410,7 @@ export function DigitalHumanPanel({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
     renderer.setSize(width, height)
     renderer.toneMapping = THREE.ACESFilmicToneMapping
-    renderer.toneMappingExposure = 1.02
+    renderer.toneMappingExposure = 0.96
     renderer.outputColorSpace = THREE.SRGBColorSpace
     renderer.setClearColor(0x000000, 0)
     host.appendChild(renderer.domElement)
@@ -299,17 +425,17 @@ export function DigitalHumanPanel({
     camera.position.set(0, 1.56, 0.96)
     camera.lookAt(0, 1.54, 0)
 
-    // Balanced daylight matching the modern warm office background
-    const hemi = new THREE.HemisphereLight(0xfffaf0, 0x7c7870, 0.85)
+    // Balanced daylight matched directly to the right-side office window
+    const hemi = new THREE.HemisphereLight(0xfffaf0, 0x6f6c66, 0.82)
     scene.add(hemi)
-    const key = new THREE.DirectionalLight(0xfff3df, 1.38) // natural window daylight from right
-    key.position.set(1.8, 2.0, 1.9)
+    const key = new THREE.DirectionalLight(0xfff1d8, 1.32) // soft window sunlight from right
+    key.position.set(2.0, 1.85, 1.7)
     scene.add(key)
-    const fill = new THREE.DirectionalLight(0xe5eef6, 0.58) // soft neutral fill from left
-    fill.position.set(-1.9, 1.5, 1.2)
+    const fill = new THREE.DirectionalLight(0xe4edf6, 0.56) // gentle neutral fill from left
+    fill.position.set(-2.0, 1.45, 1.2)
     scene.add(fill)
-    const rim = new THREE.DirectionalLight(0xfef3c7, 0.42) // warm subtle hair separation
-    rim.position.set(-0.4, 2.1, -1.5)
+    const rim = new THREE.DirectionalLight(0xfde68a, 0.44) // warm hair edge separation
+    rim.position.set(-0.5, 2.2, -1.6)
     scene.add(rim)
 
     const morphMeshes: MorphMeshEntry[] = []
@@ -353,32 +479,35 @@ export function DigitalHumanPanel({
             for (const m of mats) {
               if (!(m instanceof THREE.MeshStandardMaterial)) continue
               if (m.name === 'Wolf3D_Outfit_Top') {
-                // Replace gaming-style outfit texture with a crisp white formal cotton shirt
-                m.map = null
+                // Tailored white formal cotton shirt (weave + placket + buttons + seam shadows)
+                m.map = shirtTex.map
                 m.normalMap = null
                 m.roughnessMap = null
                 m.metalnessMap = null
-                m.color = new THREE.Color(0xe8ecf2)
-                m.bumpMap = cottonTex
-                m.bumpScale = 0.0045
+                m.color = new THREE.Color(0xffffff)
+                m.bumpMap = shirtTex.bump
+                m.bumpScale = 0.0042
                 m.roughness = 0.9
                 m.metalness = 0.02
                 m.needsUpdate = true
               } else if (m.name === 'Wolf3D_Hair') {
-                // Reduce solid plastic glare, add natural dark espresso warmth
-                m.roughness = 0.64
-                m.metalness = 0.06
-                m.envMapIntensity = 0.65
+                // Fine directional strand bump + reduced plastic glare
+                m.bumpMap = hairTex
+                m.bumpScale = 0.0065
+                m.roughness = 0.56
+                m.metalness = 0.1
+                m.envMapIntensity = 0.62
                 m.needsUpdate = true
               } else if (m.name === 'Wolf3D_Skin') {
-                // Reduce waxy sheen for realistic balanced skin tones
-                m.roughness = 0.58
+                // Natural skin roughness & softer shadows (no washed-out plastic shine)
+                m.roughness = 0.62
                 m.metalness = 0.0
-                m.envMapIntensity = 0.55
+                m.envMapIntensity = 0.46
                 m.needsUpdate = true
               } else if (m.name === 'Wolf3D_Glasses') {
                 m.roughness = 0.28
-                m.metalness = 0.45
+                m.metalness = 0.5
+                m.envMapIntensity = 0.55
                 m.needsUpdate = true
               }
             }
@@ -400,22 +529,23 @@ export function DigitalHumanPanel({
           }
         })
 
-        // Attach professional matte-black customer support headset to Head bone
+        // Attach professional matte-graphite customer support headset + tailored shirt collar
         if (bones.head) {
-          const headset = buildSupportHeadset()
-          bones.head.add(headset)
+          bones.head.add(buildSupportHeadset())
+        }
+        if (bones.neck) {
+          bones.neck.add(buildShirtCollar())
         }
 
         scene.add(model)
         model.updateMatrixWorld(true)
 
-        // Frame upper chest upward with crisp 8–10% headroom above the full headset arch
-        if (bones.head) {
-          const hp = new THREE.Vector3()
-          bones.head.getWorldPosition(hp)
-          camera.position.set(hp.x, hp.y + 0.068, hp.z + 1.14)
-          camera.lookAt(hp.x, hp.y - 0.01, hp.z)
+        // Store Head landmark for dynamic aspect-aware framing on every resize
+        headWorld = bones.head ? new THREE.Vector3() : null
+        if (bones.head && headWorld) {
+          bones.head.getWorldPosition(headWorld)
         }
+        frameCamera(host.clientWidth || width, host.clientHeight || height)
 
         ctrl.captureRest(bones)
         ready = true
@@ -430,11 +560,23 @@ export function DigitalHumanPanel({
       },
     )
 
+    let headWorld: THREE.Vector3 | null = null
+    const frameCamera = (w: number, h: number) => {
+      if (!headWorld) return
+      const aspect = Math.max(0.5, w / Math.max(1, h))
+      // Dynamic ~18% zoom-out with crisp 8–10% headroom above full headset arch in every viewport
+      const distBase = 1.38
+      const dist = aspect < 0.72 ? distBase * 1.14 : aspect > 1.35 ? distBase * 0.94 : distBase
+      camera.position.set(headWorld.x, headWorld.y + 0.065, headWorld.z + dist)
+      camera.lookAt(headWorld.x, headWorld.y - 0.025, headWorld.z)
+    }
+
     const onResize = () => {
       const w = host.clientWidth || width
       const h = host.clientHeight || height
       camera.aspect = w / h
       camera.updateProjectionMatrix()
+      frameCamera(w, h)
       renderer.setSize(w, h)
     }
     const ro = new ResizeObserver(onResize)
@@ -500,7 +642,9 @@ export function DigitalHumanPanel({
       cancelAnimationFrame(raf)
       document.removeEventListener('visibilitychange', onVis)
       ro.disconnect()
-      cottonTex.dispose()
+      shirtTex.map.dispose()
+      shirtTex.bump.dispose()
+      hairTex.dispose()
       envTex.dispose()
       pmrem.dispose()
       renderer.dispose()
@@ -538,7 +682,7 @@ export function DigitalHumanPanel({
           alt=""
           aria-hidden="true"
           onError={() => setBgFailed(true)}
-          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-95"
+          className="pointer-events-none absolute inset-0 h-full w-full scale-[1.03] object-cover object-center opacity-95 blur-[1.4px]"
         />
       ) : null}
       {/* Subtle daylight vignette to integrate character lighting naturally into room */}
