@@ -43,6 +43,7 @@ export function CallWindow({
   agent,
   monitor,
   actions,
+  hideHeader = false,
   className,
 }: {
   call: Call
@@ -50,6 +51,8 @@ export function CallWindow({
   monitor: MonitorSnapshot
   /** Buttons for the window's header, where there is no page around it. */
   actions?: React.ReactNode
+  /** Hide the internal header when rendered inside the unified workspace shell. */
+  hideHeader?: boolean
   className?: string
 }) {
   const { handsFree, holding, busy, muted } = agent
@@ -78,6 +81,7 @@ export function CallWindow({
       onSendText={call.sendText}
       inCall={agent.inCall}
       actions={actions}
+      hideHeader={hideHeader}
       compact={isCompact}
       headerAvatar={null}
       stageVisual={null}

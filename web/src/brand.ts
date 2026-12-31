@@ -9,8 +9,17 @@ interface Accent {
   on: string
 }
 
-export const BRAND: { name: string; logoText: string; mark: string; accent: { light: Accent; dark: Accent } } = {
+export const BRAND: {
+  name: string
+  assistantName: string
+  assistantRole: string
+  logoText: string
+  mark: string
+  accent: { light: Accent; dark: Accent }
+} = {
   name: 'Conversational Agent',
+  assistantName: 'Aira',
+  assistantRole: 'AI Receptionist',
   logoText: 'Conversational Agent',
   /** SVG path in a 24 × 24 box, drawn as a 2-wide stroke. */
   mark: 'M4 10v4M8 7v10M12 4v16M16 8v8M20 10v4',

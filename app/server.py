@@ -94,6 +94,19 @@ async def replay_file(name: str) -> FileResponse:
     return FileResponse(path)
 
 
+@app.get("/models/{name}")
+async def model_file(name: str) -> FileResponse:
+    """Serve 3D GLB avatar assets cleanly (checks static/models first, then C:/ai-packages/models)."""
+    from pathlib import Path
+    if "/" in name or "\\" in name or ".." in name or not name.lower().endswith((".glb", ".gltf")):
+        raise HTTPException(400)
+    for base in (config.ROOT / "static" / "models", Path(r"C:\ai-packages\models")):
+        cand = (base / name).resolve()
+        if cand.parent == base.resolve() and cand.is_file():
+            return FileResponse(cand, media_type="model/gltf-binary")
+    raise HTTPException(404)
+
+
 @app.get("/api/speech/health")
 async def speech_health() -> dict:
     from app.speech.whisper_provider import whisper_provider

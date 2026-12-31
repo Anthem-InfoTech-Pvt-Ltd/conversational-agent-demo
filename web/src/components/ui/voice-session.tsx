@@ -96,6 +96,8 @@ export interface VoiceSessionProps extends Omit<React.ComponentProps<"div">, "ti
     headerAvatar?: React.ReactNode;
     /** Optional custom presence rendered above the transcript in voice mode (e.g. 140-180px robot). */
     stageVisual?: React.ReactNode;
+    /** Hide the internal header when embedded inside a unified workspace shell with a shared header. */
+    hideHeader?: boolean;
     /** Shown instead of the state's own label. */
     statusLabel?: string;
 }
@@ -3077,7 +3079,7 @@ function VoiceControls({ muted = false, onMutedChange, captions = false, onCapti
       </div>
     </SizeContext.Provider>);
 }
-export function VoiceSession({ state, segments, inputLevel, outputLevel, visual = "orb", mode: modeProp, defaultMode = "voice", onModeChange, onSendText, muted = false, onMutedChange, captions: captionsProp, defaultCaptions = true, onCaptionsChange, onStart, onEnd, onReconnect, onInterrupt, startedAt, endedAt, title = "Assistant", userLabel, errorMessage, controls, placeholder = "Type a message…", panel, compact: compactProp, inCall: inCallProp, actions, headerAvatar, stageVisual, statusLabel, className, ...props }: VoiceSessionProps) {
+export function VoiceSession({ state, segments, inputLevel, outputLevel, visual = "orb", mode: modeProp, defaultMode = "voice", onModeChange, onSendText, muted = false, onMutedChange, captions: captionsProp, defaultCaptions = true, onCaptionsChange, onStart, onEnd, onReconnect, onInterrupt, startedAt, endedAt, title = "Assistant", userLabel, errorMessage, controls, placeholder = "Type a message…", panel, compact: compactProp, inCall: inCallProp, actions, headerAvatar, stageVisual, hideHeader = false, statusLabel, className, ...props }: VoiceSessionProps) {
     const [mode, setMode] = useControllable(modeProp, defaultMode, onModeChange);
     const [captions, setCaptions] = useControllable(captionsProp, defaultCaptions, onCaptionsChange);
     const [draft, setDraft] = React.useState("");
@@ -3111,6 +3113,7 @@ export function VoiceSession({ state, segments, inputLevel, outputLevel, visual 
       </span>
 
       
+      {hideHeader ? null : (
       <header className="relative flex min-h-16 shrink-0 items-center gap-3 border-b border-(color:--chatcn-border)/60 ps-4 pe-3 py-2">
         {textMode && headerAvatar !== null ? (
           <div className={cn("grid shrink-0 place-items-center ease-(--chatcn-ease-out) transition-[opacity,scale] duration-200 motion-reduce:transition-none", headerAvatar ? "size-12" : "size-7")}>
@@ -3128,9 +3131,10 @@ export function VoiceSession({ state, segments, inputLevel, outputLevel, visual 
         <ModeSwitch mode={mode} onChange={switchMode}/>
         {actions}
       </header>
+      )}
 
       
-      <div data-slot="voice-session-stage" className={cn("ease-(--chatcn-ease-out) grid shrink-0 transition-[grid-template-rows,opacity] duration-280 motion-reduce:transition-none", textMode ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100", !textMode && !showTranscript && "flex-1")} inert={textMode || undefined}>
+      <div data-slot="voice-session-stage" className={cn("ease-(--chatcn-ease-out) grid shrink-0 transition-[grid-template-rows,opacity] duration-280 motion-reduce:transition-none", textMode || stageVisual === null ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100", !textMode && stageVisual !== null && !showTranscript && "flex-1")} inert={textMode || stageVisual === null || undefined}>
         <div className="flex min-h-0 flex-col items-center justify-center overflow-hidden">
           <div className={cn("flex flex-col items-center", compact ? "gap-1 pt-2 pb-2" : "gap-2 pt-3 pb-4")}>
             {stageVisual !== undefined ? (
